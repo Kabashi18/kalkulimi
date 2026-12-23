@@ -13,7 +13,10 @@ test('i instalueshëm, me kokat e sigurisë dhe pa HTML në vend të skedarëve 
   expect(errors).toEqual([]);
   const home = await request.get(url('app'));
   expect(home.headers()).toMatchObject({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY' });
-  expect((await request.get(`${url('app')}/assets/mungon.js`)).status()).toBe(404);
+  // Një "nuk u gjet" i përkohshëm (përditësim, kthim mbrapsht) nuk guxon të mbahet mend nga shfletuesi
+  const missing = await request.get(`${url('app')}/assets/mungon.js`);
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
   expect((await request.get(`${url('app')}/sw.js`)).headers()['cache-control']).toBe('no-cache');
 });
 
