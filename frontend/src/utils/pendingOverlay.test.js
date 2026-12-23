@@ -18,6 +18,13 @@ describe('applyPending', () => {
     expect(applyPending([row(7)], [synced], { loadedAt: 50 })).toHaveLength(1);
     expect(applyPending([], [synced], { loadedAt: 200 })).toEqual([]);
   });
+  it('rreshti mban identitetin e vet para dhe pas sinkronizimit', () => {
+    const keys = (rows) => rows.map((e) => e.row_key || e.id);
+    const synced = op('expense.create', 'local:x', 'synced', { syncedAt: 100, result: { id: 7 } });
+    expect(keys(applyPending([], [op('expense.create', 'local:x', 'syncing')], {}))).toEqual(['local:x']);
+    expect(keys(applyPending([row(7)], [synced], { loadedAt: 50 }))).toEqual(['local:x']);
+    expect(keys(applyPending([row(7), row(8)], [synced], { loadedAt: 200 }))).toEqual(['local:x', 8]);
+  });
   it('një fshirje e dështuar e kthen shpenzimin me shenjë', () => {
     expect(applyPending([row(1)], [op('expense.archive', 'expense:1', 'failed')], {})).toMatchObject([{ id: 1, syncStatus: 'failed' }]);
   });

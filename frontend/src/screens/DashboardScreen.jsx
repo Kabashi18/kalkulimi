@@ -101,7 +101,7 @@ export default function DashboardScreen({ user, household, onLogout, onLeftHouse
 
   const renderExpense = useCallback(
     (expense) => (
-      <ExpenseItem key={expense.id} expense={expense} payerAvatarUrl={avatarOf[expense.paid_by_user_id]} currentUserId={currentUserId} onEdit={edit} onDelete={setToDelete} onViewReceipt={viewReceipt} />
+      <ExpenseItem key={expense.row_key || expense.id} expense={expense} payerAvatarUrl={avatarOf[expense.paid_by_user_id]} currentUserId={currentUserId} onEdit={edit} onDelete={setToDelete} onViewReceipt={viewReceipt} />
     ),
     [avatarOf, currentUserId, edit, viewReceipt]
   );

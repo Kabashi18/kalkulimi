@@ -67,6 +67,29 @@ test('përgjigjja humbet pasi serveri e ruajti: asnjë dublikatë', async ({ pag
   expect(await titles(db, h)).toEqual(['Vaji']);
 });
 
+test('menyja e hapur nuk mbyllet kur shpenzimi sinkronizohet', async ({ page, db }) => {
+  const h = await db.household('Arta', 'Beni');
+  await login(page, db, h.users[0]);
+  // Mbahet pezull rileximi i listës pas ruajtjes: rreshti është ende ai i pajisjes, pastaj vjen ai i serverit
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route('**/rest/v1/expenses?**', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await addExpense(page, 'Drita', '10');
+  await row(page, 'Drita').getByLabel('Opsionet e shpenzimit').click();
+  const edit = row(page, 'Drita').getByRole('button', { name: 'Ndrysho', exact: true });
+  await expect(edit).toBeVisible();
+  const reloaded = page.waitForResponse((r) => r.url().includes('/rest/v1/expenses?') && r.ok());
+  release();
+  await reloaded;
+  await page.waitForTimeout(1000);
+  await expect(edit).toBeVisible();
+  await edit.click();
+  await expect(page.locator('#amount')).toHaveValue(/^10/);
+});
+
 test('dy skeda: të njëjtat ndryshime dërgohen vetëm një herë dhe shihen në të dyja', async ({ context, page, db }) => {
   const h = await db.household('Arta', 'Beni');
   await login(page, db, h.users[0]);

@@ -35,7 +35,11 @@ const alreadyArrived = (op, expenses, claimed, userId) =>
  * `loadedAt`: kur u lexua lista nga serveri. Një veprim i sinkronizuar pas asaj kohe mbahet ende sipër saj,
  * që shpenzimi të mos zhduket për një çast mes sinkronizimit dhe rileximit.
  */
-export const applyPending = (expenses, ops, { userId, loadedAt = 0 } = {}) => {
+export const applyPending = (confirmed, ops, { userId, loadedAt = 0 } = {}) => {
+  // `row_key`: rreshti mban të njëjtin identitet në ekran edhe pasi serveri i jep id-në e vet;
+  // përndryshe rindërtohet në çastin e sinkronizimit dhe menyja e hapur mbyllet
+  const born = new Map(ops.filter((op) => op.type === 'expense.create' && op.result?.id).map((op) => [Number(op.result.id), op.entity]));
+  const expenses = born.size === 0 ? confirmed : confirmed.map((e) => (born.has(Number(e.id)) ? { ...e, row_key: born.get(Number(e.id)) } : e));
   const relevant = ops.filter((op) => op.type.startsWith('expense.') && (op.status !== 'synced' || op.syncedAt > loadedAt));
   if (relevant.length === 0) return expenses;
   const rows = new Map(expenses.map((e) => [`expense:${e.id}`, e]));
@@ -52,6 +56,7 @@ export const applyPending = (expenses, ops, { userId, loadedAt = 0 } = {}) => {
       const twin = !op.result?.id && alreadyArrived(op, expenses, claimed, userId);
       if (twin) {
         claimed.add(Number(twin.id));
+        rows.set(`expense:${twin.id}`, { ...twin, row_key: op.entity });
         continue;
       }
       rows.set(key, { id: op.entity, created_by: userId, created_at: new Date(op.createdAt).toISOString(), receipt_url: null, version: 1, ...fieldsOf(op.payload, userId), syncStatus });
