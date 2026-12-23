@@ -16,6 +16,7 @@
 - [ ] Hyrja, bilanci dhe lista e një banese reale janë si më parë
 - [ ] Një shpenzim prove: shtoni, fshini, rikthejeni, fshijeni përfundimisht
 - [ ] `https://domain-i/sw.js` jep JavaScript, jo faqen
+- [ ] `curl -I https://domain-i` tregon `content-security-policy` (përndryshe `vercel.json` nuk po zbatohet)
 - [ ] Rivendosja e fjalëkalimit hapet në domain-in e duhur
 
 **Pas 24 orësh**

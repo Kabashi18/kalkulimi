@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const config = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../../vercel.json', import.meta.url)), 'utf8'));
+const config = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../vercel.json', import.meta.url)), 'utf8'));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 // E njëjta politikë sigurie si në prodhim, me adresën e serverit të simuluar në vend të *.supabase.co
 const local = (value) => value.replaceAll('wss://*.supabase.co', 'ws://127.0.0.1:*').replaceAll('https://*.supabase.co', 'http://127.0.0.1:*');

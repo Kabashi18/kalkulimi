@@ -6,7 +6,7 @@
 - `run_operation` kontrollon te serveri anëtarësinë, ndarjen, versionin dhe borxhin; nuk i beson shfletuesit.
 - Kodet e reja të ftesës kanë 8 shifra (ishin 4) dhe rifreskohen te Cilësimet. **Kodet e vjetra mbeten derisa t'i rifreskoni.**
 - Të dhënat në pajisje janë të enkriptuara dhe të ndara për çdo llogari ([OFFLINE_MODE.md](OFFLINE_MODE.md)).
-- `vercel.json` vendos Content-Security-Policy (vetëm kodi i faqes dhe `*.supabase.co`), ndalon futjen në iframe, etj.
+- `frontend/vercel.json` vendos Content-Security-Policy (vetëm kodi i faqes dhe `*.supabase.co`), ndalon futjen në iframe, etj.
   Nëse përdorni domain të personalizuar për Supabase, shtojeni aty, përndryshe lidhja bllokohet.
 
 ## Sekretet

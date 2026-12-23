@@ -13,7 +13,7 @@ Bëjeni së pari të gjithë në **staging** (projekt i dytë Supabase + Vercel 
 
 Vlerat futen gjatë build-it: çdo ndryshim kërkon **Redeploy**. Vendosni vlera të ndryshme për Preview dhe Production, që prova të mos prekë të dhënat reale.
 
-**Settings → General → Root Directory** duhet të jetë rrënja e repo-s, përndryshe `vercel.json` (siguria, cache-i) nuk zbatohet. Node.js Version: 22.x.
+**Settings → General → Root Directory** duhet të mbetet `frontend`: aty është `vercel.json`, që përndryshe (siguria, cache-i) nuk zbatohet. Node.js Version: 22.x.
 
 ## Radha
 1. **Supabase**: ndiqni [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md), përfshirë `send-push` para 006 dhe `schedule.sql` në fund.
