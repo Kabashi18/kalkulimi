@@ -25,6 +25,8 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
       await db.op(h.users[0], 'recurring.save', h.id, { title: 'Interneti', kind: 'internet', category: 'Internet', amount: '25.00', member_ids: h.users, split_mode: 'equal', frequency: 'monthly', every_n: 1, start_date: today(), auto_register: false, remind_days: 3 });
       await db.op(h.users[0], 'expense.archive', h.id, { id: (await seed(db, h, 'Gabim', '5.00')).result.id, base_version: 1 });
       await login(page, db, h.users[0]);
+      // Shkronjat ndryshojnë sipas pajisjes: telefoni i vogël provohet me një font të gjerë
+      if (width === 320) await page.addStyleTag({ content: 'body { font-family: Verdana, sans-serif !important }' });
       const shot = (name) => page.screenshot({ path: `${SHOTS}/${width}-${theme}-${name}.png` });
       await check(page, 'home');
       await shot('home');

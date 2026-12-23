@@ -13,7 +13,7 @@ export const ScreenHeader = ({ title, onBack, children }) => (
     <button onClick={onBack} className="mb-1 -ml-1 min-h-[40px] inline-flex items-center text-sm font-semibold text-slate-600 hover:text-indigo-600 cursor-pointer">
       <ChevronLeft className="w-4 h-4" /> Kthehu
     </button>
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">{title}</h2>
       {children}
     </div>
