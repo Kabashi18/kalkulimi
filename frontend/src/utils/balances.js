@@ -7,6 +7,18 @@
 const toCents = (value) => Math.round(Number(value || 0) * 100);
 const toEuro = (cents) => Number((cents / 100).toFixed(2));
 
+/**
+ * Shuma e shkruar nga përdoruesi -> numër. Pranon "23,50", "23.50", "1.234,50" dhe "1.234" (= 1234).
+ * Kthen NaN kur shuma është e paqartë, që të mos ruhet kurrë një vlerë tjetër nga ajo që mendohej.
+ */
+export const parseAmount = (text) => {
+  let s = String(text ?? '').trim().replace(/\s|€/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, '');
+  else if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(s)) s = s.replace(/,/g, '');
+  s = s.replace(',', '.');
+  return /^\d+(\.\d{0,2})?$|^\.\d{1,2}$/.test(s) ? Number(s) : NaN;
+};
+
 const memberName = (members, id) =>
   members.find((m) => m.id === id)?.name || 'Ish-anëtar';
 
@@ -51,6 +63,15 @@ export const computeBalancesForUser = (userId, expenses = [], settlements = [], 
     if (s.to_user === userId) add(s.from_user, -cents); // Më dhanë para -> borxhi i tyre zvogëlohet
   });
 
+  return summarizeNets(net, members);
+};
+
+/** Bilancet nga databaza (RPC `my_balances`: [{ other_user, net }]) në të njëjtën formë si computeBalancesForUser. */
+export const balancesFromRows = (rows = [], members = []) =>
+  summarizeNets(Object.fromEntries(rows.map((r) => [r.other_user, toCents(r.net)])), members);
+
+// net: otherUserId -> centë
+const summarizeNets = (net, members) => {
   const breakdown = Object.entries(net)
     .filter(([, cents]) => cents !== 0)
     .map(([otherId, cents]) => ({
@@ -91,12 +112,23 @@ export const computeGroupReport = (expenses = [], settlements = [], members = []
     ensure(s.to_user).received += toCents(s.amount);
   });
 
-  const rows = Object.entries(stats).map(([id, s]) => ({
+  const totals = Object.entries(stats).map(([id, s]) => ({ user_id: id, paidCents: s.paid, owedCents: s.owed, netCents: s.paid - s.owed + s.sent - s.received }));
+  return groupReportFromTotals(totals, members, shared);
+};
+
+/** Raporti nga totalet e databazës (RPC `household_ledger`): nuk varet nga sa shpenzime janë ngarkuar në pajisje. */
+export const groupReportFromLedger = (ledger = [], members = [], expenses = []) =>
+  groupReportFromTotals(
+    ledger.map((r) => ({ user_id: r.user_id, paidCents: toCents(r.paid), owedCents: toCents(r.owed), netCents: toCents(r.net) })),
+    members,
+    expenses.filter((e) => !isPersonalExpense(e))
+  );
+
+const groupReportFromTotals = (totals, members, shared) => {
+  const rows = totals.map(({ user_id: id, ...s }) => ({
     userId: id,
     name: memberName(members, id),
-    paidCents: s.paid,
-    owedCents: s.owed,
-    netCents: s.paid - s.owed + s.sent - s.received
+    ...s
   }));
 
   // Algoritmi "greedy": debitori më i madh i paguan kreditorit më të madh
@@ -123,7 +155,7 @@ export const computeGroupReport = (expenses = [], settlements = [], members = []
     if (debtors[di].left === 0) di += 1;
   }
 
-  const totalCents = shared.reduce((sum, e) => sum + toCents(e.total_amount), 0);
+  const totalCents = rows.reduce((sum, r) => sum + r.paidCents, 0);
   const memberCount = Math.max(members.length, 1);
 
   return {

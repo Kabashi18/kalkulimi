@@ -3,6 +3,24 @@
 // ==============================================================================
 
 import { supabase, toAppError } from '../lib/supabaseClient';
+import { isNetworkError } from '../lib/errors';
+
+const storageKey = () => supabase?.auth?.storageKey;
+const readStoredSession = () => {
+  try {
+    const session = JSON.parse(localStorage.getItem(storageKey()));
+    return session?.user?.id && session?.refresh_token ? session : null;
+  } catch {
+    return null;
+  }
+};
+const forgetStoredSession = () => {
+  try {
+    localStorage.removeItem(storageKey());
+  } catch {
+    /* localStorage i bllokuar */
+  }
+};
 
 export const authApi = {
   // 1. Regjistrimi. `household_code` (opsional) e bashkon përdoruesin direkt me banesën.
@@ -52,15 +70,29 @@ export const authApi = {
     return { success: true, session: data.session, user: data.user };
   },
 
-  // 3. Dalja
+  // 3. Dalja. Pa internet Supabase nuk e heq dot sesionin në server, ndaj hiqet të paktën nga kjo pajisje
+  //    (përndryshe "Dil" nuk do të bënte asgjë dhe llogaria do të mbetej e hapur).
   logout: async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut({ scope: 'local' }).catch((e) => ({ error: e }));
+    if (error) {
+      forgetStoredSession();
+      return { local: true };
+    }
+    return { local: false };
   },
 
-  // 4. Sesioni aktual (ruhet automatikisht nga Supabase në shfletues)
+  // 4. Sesioni aktual. Kur token-i ka skaduar dhe s'ka internet, Supabase provon gjatë ta rifreskojë dhe kthen null;
+  //    atëherë përdorim sesionin e ruajtur që aplikacioni të hapet me të dhënat e fundit. Serveri e verifikon gjithsesi.
   getSession: async () => {
-    const { data } = await supabase.auth.getSession();
-    return data.session || null;
+    const stored = readStoredSession();
+    if (stored && globalThis.navigator?.onLine === false) return stored;
+    const result = await Promise.race([
+      supabase.auth.getSession().then(({ data, error }) => ({ session: data?.session || null, error })),
+      new Promise((resolve) => setTimeout(() => resolve({ session: null, timedOut: true }), 6000))
+    ]);
+    if (result.session) return result.session;
+    const transient = result.timedOut || isNetworkError(result.error) || result.error?.name === 'AuthRetryableFetchError';
+    return transient ? readStoredSession() : null;
   },
 
   // 5. Dëgjon ndryshimet e sesionit (kyçje / dalje / skadim i token-it).

@@ -1,10 +1,11 @@
 // ==============================================================================
 // EDGE FUNCTION: send-push
 // ==============================================================================
-// Thirret nga triggerët e databazës (public.notify_push, shih schema.sql seksioni 9) me trupin:
-//   { type: 'INSERT' | 'UPDATE', table, record, old_record }
-// dhe u dërgon njoftime anëtarëve përkatës të banesës: Web Push (VAPID) te shfletuesit
-// dhe Expo Push te aplikacioni mobil.
+// Thirret nga databaza me njërin nga këta trupa:
+//   { type: 'DISPATCH' }  -> dërgon radhën e njoftimeve (migrimi 006)
+//   { type: 'CLEANUP' }   -> fshin fotot e faturave që nuk i përdor më askush (migrimi 003)
+//   { type: 'INSERT' | 'UPDATE', table, record, old_record } -> formati i vjetër (schema.sql pa migrime)
+// Web Push (VAPID) te shfletuesit dhe Expo Push te aplikacioni mobil.
 //
 // Sekretet (supabase secrets set ...): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, PUSH_WEBHOOK_SECRET
 // SUPABASE_URL dhe SUPABASE_SERVICE_ROLE_KEY jepen automatikisht nga Supabase.
@@ -12,6 +13,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
+import { drainQueue, cleanReceipts } from './queue.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false }
@@ -130,8 +132,8 @@ const buildNotice = async (payload: any): Promise<Notice | null> => {
 type SendResult = { sent: number; failed: number; removed: number };
 
 // Shfletuesit (Web Push me VAPID)
-const sendWebPush = async (subs: any[], title: string, notice: Notice): Promise<SendResult> => {
-  const message = JSON.stringify({ title, body: notice.body, tag: notice.tag, url: '/' });
+const sendWebPush = async (subs: any[], title: string, notice: Pick<Notice, 'body' | 'tag'>, url = '/'): Promise<SendResult> => {
+  const message = JSON.stringify({ title, body: notice.body, tag: notice.tag, url });
   const expired: number[] = [];
   const results = await Promise.allSettled(
     subs.map((s) =>
@@ -151,7 +153,7 @@ const sendWebPush = async (subs: any[], title: string, notice: Notice): Promise<
 
 // Telefonat (Expo Push API -> FCM / APNs). EXPO_ACCESS_TOKEN duhet vetëm nëse keni aktivizuar
 // "Enhanced push security" te expo.dev; vendoset si sekret i Supabase, kurrë në kod.
-const sendExpoPush = async (tokens: any[], title: string, notice: Notice): Promise<SendResult> => {
+const sendExpoPush = async (tokens: any[], title: string, notice: Pick<Notice, 'body' | 'tag'>): Promise<SendResult> => {
   const result: SendResult = { sent: 0, failed: 0, removed: 0 };
   const accessToken = Deno.env.get('EXPO_ACCESS_TOKEN');
   const expired: number[] = [];
@@ -212,8 +214,46 @@ Deno.serve(async (req) => {
     return new Response('Unauthorized', { status: 401 });
   }
 
+  const payload = await req.json().catch(() => null);
 
-  const notice = await buildNotice(await req.json().catch(() => null));
+  if (payload?.type === 'DISPATCH') {
+    const result = await drainQueue({
+      claim: async () => {
+        const { data, error } = await admin.rpc('claim_push_batch', { p_limit: 100 });
+        if (error) throw new Error(error.message);
+        return data || [];
+      },
+      send: async (userId, message) => {
+        const [{ data: subs, error }, { data: tokens }] = await Promise.all([
+          admin.from('user_push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', userId),
+          admin.from('user_expo_push_tokens').select('id, token').eq('user_id', userId)
+        ]);
+        if (error) throw new Error(error.message);
+        const [web, mobile] = await Promise.all([
+          sendWebPush(subs || [], message.title, message, message.url),
+          sendExpoPush(tokens || [], message.title, message)
+        ]);
+        return { sent: web.sent + mobile.sent, failed: web.failed + mobile.failed, removed: web.removed + mobile.removed };
+      },
+      complete: async (ids, ok) => {
+        await admin.rpc('complete_push', { p_ids: ids, p_ok: ok });
+      }
+    });
+    return Response.json(result);
+  }
+
+  if (payload?.type === 'CLEANUP') {
+    const result = await cleanReceipts({
+      list: async () => ((await admin.rpc('list_removable_receipts', { p_limit: 100 })).data || []).map((r: any) => r.path ?? r),
+      remove: async (paths) => !(await admin.storage.from('receipts').remove(paths)).error,
+      complete: async (paths) => {
+        await admin.rpc('complete_receipt_cleanup', { p_paths: paths });
+      }
+    });
+    return Response.json(result);
+  }
+
+  const notice = await buildNotice(payload);
   if (!notice || notice.recipients.length === 0) return Response.json({ sent: 0 });
 
   const [{ data: household }, { data: subs, error }, { data: expoTokens, error: expoError }] = await Promise.all([

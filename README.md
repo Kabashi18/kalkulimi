@@ -3,30 +3,45 @@
 Aplikacion për shokët e banesës që ndajnë faturat (si Splitwise). Të dhënat sinkronizohen në kohë reale
 mes të gjitha pajisjeve përmes [Supabase](https://supabase.com).
 
-- **Banesa me kod ftese**: njëri krijon banesën (p.sh. `BANESA-4821`) dhe të tjerët bashkohen me kod.
+- **Banesa me kod ftese**: njëri krijon banesën (p.sh. `BANESA-48213097`) dhe të tjerët bashkohen me kod.
 - **Shpenzime të përbashkëta ose personale**: të përbashkëtat ndahen mes anëtarëve të zgjedhur, kurse personalet i sheh vetëm pronari.
 - **Kush e pagoi?**: shpenzimin mund ta regjistrojë kushdo në emër të shokut që e pagoi.
 - **Kush i ka borxh kujt**: borxhet dypalëshe dhe butoni **Laje Borxhin** për pagesat e kthyera.
-- **Raport PDF**: barazimi i plotë i banesës me numrin minimal të pagesave.
+- **Raporte**: ditë, javë, muaj, vit ose periudhë e lirë, me PDF, Excel dhe CSV.
+- **Buxhete, shpenzime të rregullta, qendër njoftimesh, historik dhe kosh** (`VITE_FINANCE_V2=true`, pas migrimeve).
+- **Punon pa internet**: ndryshimet ruhen të enkriptuara në pajisje dhe dërgohen vetë.
+
+## Dokumentet
+
+| Dua të... | Dokumenti |
+|---|---|
+| publikoj | [DEPLOYMENT.md](DEPLOYMENT.md), [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md) |
+| përditësoj databazën | [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md) |
+| kthehem mbrapsht | [ROLLBACK.md](ROLLBACK.md) |
+| kuptoj një funksion | [OFFLINE_MODE.md](OFFLINE_MODE.md), [RECURRING_EXPENSES.md](RECURRING_EXPENSES.md), [NOTIFICATIONS.md](NOTIFICATIONS.md) |
+| provoj | [TESTING.md](TESTING.md), [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) |
+| di për sigurinë dhe ndryshimet | [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) |
 
 ## Struktura
 
 ```text
 kalkulimi/
 ├── frontend/          # Web app (React + Vite + Tailwind), deploy në Vercel
-│   ├── public/        # manifest + service worker (njoftimet push)
-│   ├── tests/e2e.mjs  # testi end-to-end kundrejt Supabase-it real
+│   ├── public/        # manifest, ikonat
+│   ├── tests/         # db (PostgreSQL), browser (Playwright), unit; e2e.mjs prek projektin real
 │   └── src/
-│       ├── api/       # authApi, householdApi, expenseApi, profileApi, pushApi
-│       ├── lib/       # supabaseClient, tema, kompresimi i fotove të faturave
-│       ├── hooks/     # useToast
-│       ├── utils/     # balances.js (llogaritja e borxheve, funksione të pastra), generatePdfReport.js
-│       ├── screens/   # Login, Register, ForgotPassword, ResetPassword, HouseholdSetup, Dashboard, AddExpense
-│       └── components/
+│       ├── api/       # thirrjet drejt Supabase
+│       ├── services/  # radha pa internet, të dhënat e banesës, eksportet, përditësimi
+│       ├── lib/       # klienti, ruajtja e enkriptuar, diagnostikimi, tema
+│       ├── utils/     # llogaritje të pastra (borxhe, periudha, eksporte)
+│       ├── screens/   # ekranet; tabs/ janë seksionet e Dashboard-it
+│       └── sw.js      # service worker (ndërtohet nga vite.config.js)
 └── supabase/
-    ├── schema.sql     # Tabelat, RLS, funksionet RPC, realtime
-    ├── functions/     # send-push (Edge Function për njoftimet)
-    └── README.md      # Udhëzimet e konfigurimit
+    ├── schema.sql     # baza
+    ├── migrations/    # 001-007 dhe rollback/
+    ├── checks/        # kontrolle vetëm-lexim
+    ├── schedule.sql   # punët automatike
+    └── functions/     # send-push
 ```
 
 ## Arkitektura dhe performanca (web)
@@ -34,8 +49,8 @@ kalkulimi/
 - **Të dhënat**: gjithçka kalon përmes `src/api/*` → Supabase; siguria zbatohet në databazë (RLS). Queries marrin vetëm
   kolonat e nevojshme, dhe Dashboard-i rifreskohet vetë përmes Realtime.
 - **Logjika e pastër** (`utils/balances.js`) është e ndarë nga UI-ja dhe mbulohet nga testet Vitest.
-- **Ngarkimi**: `App.jsx` ngarkohet dinamikisht nga `main.jsx`; jsPDF (raporti PDF) ngarkohet vetëm kur klikohet
-  "Shkarko PDF", jo në hapjen e parë të faqes.
+- **Ngarkimi**: `App.jsx` ngarkohet dinamikisht nga `main.jsx`; eksportet krijohen
+  në një Web Worker vetëm kur kërkohen, ndaj ekrani nuk ngec.
 - **Render-at**: përbërësit e listës dhe kartelat e Dashboard-it janë me `React.memo`, me callback-e të qëndrueshme
   (`useCallback`), që scroll-i dhe njoftimet (toast) të mos rivizatojnë listën.
 
@@ -53,12 +68,13 @@ kalkulimi/
 ## Testet
 
 ```bash
-npm test               # Vitest: logjika e borxheve, ndarjeve, përqindjeve dhe datave (frontend/src/utils)
-npm run test:e2e       # test end-to-end kundrejt Supabase-it real (krijon 2 llogari testuese)
+npm test                 # logjika
+npm run test:db          # databaza, në PostgreSQL të izoluar
+npm run test:browser     # aplikacioni në Chrome
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) ekzekuton testet dhe build-in në çdo push.
-Testi E2E nuk ekzekutohet në CI, sepse krijon llogari në projektin real.
+Hollësitë te [TESTING.md](TESTING.md). GitHub Actions i ekzekuton të tria dhe build-in. `npm run test:e2e` krijon llogari
+në projektin real, ndaj nuk ekzekutohet në CI.
 
 ## Deploy (Vercel)
 

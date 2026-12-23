@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { fetchWithTimeout } from './fetchWithTimeout';
 
 // Vlerat merren nga frontend/.env.local (lokalisht) ose nga Environment Variables në Vercel.
 // Ky modul nuk duhet të hedhë kurrë gabim gjatë ngarkimit, sepse kjo do ta linte faqen të bardhë.
@@ -61,7 +62,10 @@ if (!configError) {
   try {
     client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       // 'implicit': lidhja e rivendosjes funksionon edhe kur email-i hapet në një pajisje tjetër
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
+      // Riprovimet i bën aplikacioni vetë; riprovimet e brendshme do ta vononin shfaqjen e të dhënave të ruajtura
+      db: { retry: false },
+      global: { fetch: (input, init) => fetchWithTimeout(input, init) }
     });
   } catch (err) {
     configError = `Supabase nuk u inicializua: ${err?.message || err}`;
@@ -84,9 +88,11 @@ export const toAppError = (error, fallback = 'Ndodhi një gabim. Provoni sërish
   if (/Email not confirmed/i.test(msg)) return new Error('Ju lutem konfirmoni email-in tuaj (shikoni inbox-in) para kyçjes.');
   if (/already registered|already been registered/i.test(msg)) return new Error('Ky email është i regjistruar tashmë!');
   if (/Password should be at least/i.test(msg)) return new Error('Fjalëkalimi duhet të ketë të paktën 6 karaktere.');
-  if (/Failed to fetch|NetworkError/i.test(msg)) return new Error('Nuk ka lidhje me serverin. Kontrolloni internetin ose VITE_SUPABASE_URL.');
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed|abort/i.test(msg)) {
+    return Object.assign(new Error('Nuk ka lidhje me serverin. Kontrolloni internetin dhe provoni sërish.'), { offline: true });
+  }
   if (/relation .* does not exist|Could not find the (table|function)/i.test(msg)) {
     return new Error('Databaza nuk është konfiguruar. Ekzekutoni supabase/schema.sql te Supabase SQL Editor.');
   }
-  return new Error(msg || fallback);
+  return Object.assign(new Error(msg || fallback), { code: error?.code, details: error?.details, status: error?.status });
 };

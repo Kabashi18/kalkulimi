@@ -7,7 +7,7 @@ Kështu të dhënat janë të njëjta në çdo pajisje ku kyçen shokët e së n
 
 1. Hyr te [supabase.com](https://supabase.com) → **New project** (plani falas mjafton).
 2. Hap **SQL Editor** → **New query**, ngjit të gjithë përmbajtjen e [`schema.sql`](schema.sql) dhe kliko **Run**.
-   Skedari mund të ekzekutohet sërish pa rrezik, p.sh. pas përditësimeve.
+   Pastaj ekzekutoni migrimet `001`–`007` sipas [DATABASE_MIGRATIONS.md](../DATABASE_MIGRATIONS.md). Pas tyre `schema.sql` nuk ekzekutohet më.
 3. **Authentication → Sign In / Providers → Email**:
    - Për testim të shpejtë, çaktivizo **Confirm email**, që përdoruesit të kyçen direkt pas regjistrimit.
    - Nëse e lë aktiv, përdoruesi duhet të klikojë lidhjen në email para kyçjes. Te **Authentication → URL Configuration**
@@ -40,7 +40,7 @@ Anëtarët marrin njoftim në telefon/kompjuter kur:
 
 Shpenzimet **individuale** nuk dërgojnë kurrë njoftim (triggeri dhe funksioni i injorojnë).
 
-Rrjedha: `schema.sql` (triggerët + `pg_net`) → Edge Function [`send-push`](functions/send-push/index.ts) → `web-push` me çelësat VAPID → Service Worker ([`frontend/public/sw.js`](../frontend/public/sw.js)).
+Rrjedha: `schema.sql` (triggerët + `pg_net`) → Edge Function [`send-push`](functions/send-push/index.ts) → `web-push` me çelësat VAPID → Service Worker ([`frontend/src/sw.js`](../frontend/src/sw.js)).
 
 1. **Çelësat VAPID** (një herë): `npx web-push generate-vapid-keys`
 2. **Edge Function** (me [Supabase CLI](https://supabase.com/docs/guides/cli)):
@@ -77,7 +77,7 @@ Veprimi është i pakthyeshëm.
 
 | Hapi | Çfarë ndodh |
 |---|---|
-| Artani regjistrohet → "Krijo banesë" | Krijohet banesa me kod unik, p.sh. `BANESA-4821` |
+| Artani regjistrohet → "Krijo banesë" | Krijohet banesa me kod unik, p.sh. `BANESA-48213097` |
 | Blerta regjistrohet me kodin (ose e shkruan pas kyçjes) | Bashkohet me të njëjtën banesë |
 | Artani shton "Qiraja 200 €" (e përbashkët, Artan + Blerta) | Ruhet në databazë; Dashboard-i i Blertës rifreskohet vetë (Realtime) |
 | Blerta sheh | "Ti i ke borxh **Artan**: 100.00 €" → **Laje Borxhin** |

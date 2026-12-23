@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  parseAmount,
+  balancesFromRows,
+  groupReportFromLedger,
   isPersonalExpense,
   computeBalancesForUser,
   computeGroupReport,
@@ -228,5 +231,24 @@ describe('formatEuro, dayLabel, expenseEffectFor', () => {
     expect(expenseEffectFor('B', e)).toEqual({ type: 'borrowed', amount: 30 });
     expect(expenseEffectFor('X', e)).toEqual({ type: 'none' });
     expect(expenseEffectFor('A', { total_amount: 5, is_personal: true })).toEqual({ type: 'personal', amount: 5 });
+  });
+});
+
+describe('parseAmount', () => {
+  it('pikat e mijësheve nuk e ndryshojnë vlerën (më parë "1.234,50" ruhej si 1,23 €)', () => {
+    const cases = { '23,50': 23.5, '23.5': 23.5, '1.234,50': 1234.5, '1,234.50': 1234.5, '1.234': 1234, '12.345.678,9': 12345678.9, '7': 7, ',50': 0.5, '0,1': 0.1 };
+    for (const [text, value] of Object.entries(cases)) expect(parseAmount(text), text).toBe(value);
+    for (const bad of ['', 'abc', '12,345', '1.2.3', '1,2,3', '-5', '10,999']) expect(parseAmount(bad), bad).toBeNaN();
+  });
+});
+
+describe('bilancet nga databaza', () => {
+  it('kanë të njëjtën formë si llogaritja në pajisje', () => {
+    const members = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }];
+    const expenses = [{ paid_by: 'a', total_amount: 10, splits: [{ user_id: 'a', amount_owed: 3.33 }, { user_id: 'b', amount_owed: 3.33 }, { user_id: 'c', amount_owed: 3.34 }] }];
+    const local = computeBalancesForUser('a', expenses, [], members);
+    expect(balancesFromRows([{ other_user: 'b', net: '3.33' }, { other_user: 'c', net: '3.34' }], members)).toEqual(local);
+    const ledger = [{ user_id: 'a', paid: '10.00', owed: '3.33', net: '6.67' }, { user_id: 'b', paid: '0', owed: '3.33', net: '-3.33' }, { user_id: 'c', paid: '0', owed: '3.34', net: '-3.34' }];
+    expect(groupReportFromLedger(ledger, members, expenses)).toEqual(computeGroupReport(expenses, [], members));
   });
 });

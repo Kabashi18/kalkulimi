@@ -9,10 +9,16 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "node tests/e2e.mjs",
+    "test:db": "vitest run --mode db",
+    "test:browser": "playwright test",
+    "test:browser:all": "node -e \"process.env.ALL_BROWSERS='1';require('child_process').spawnSync(process.execPath,['node_modules/@playwright/test/cli.js','test'],{stdio:'inherit'}).status&&process.exit(1)\"",
+    "test:browser:serve": "node tests/browser/serve.mjs",
+    "test:perf": "node tests/browser/perf.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "~2.116.0",
+    "fflate": "^0.8.4",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^0.395.0",
@@ -20,17 +26,25 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.19",
+    "embedded-postgres": "^17.12.0-beta.19",
+    "fake-indexeddb": "^6.2.9",
+    "pg": "^8.23.1",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.4",
     "vite": "^5.3.1",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "ws": "^8.23.4"
   },
   "allowScripts": {
     "esbuild": true,
     "core-js": false
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

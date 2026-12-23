@@ -3,12 +3,12 @@
 // ==============================================================================
 
 import { supabase, toAppError } from '../lib/supabaseClient';
+import { authApi } from './authApi';
 
 export const householdApi = {
   // Profili i përdoruesit të kyçur bashkë me banesën e tij (nëse ka)
   getMyProfile: async () => {
-    const { data: auth } = await supabase.auth.getSession();
-    const userId = auth?.session?.user?.id;
+    const userId = (await authApi.getSession())?.user?.id;
     if (!userId) return null;
 
     const { data, error } = await supabase
@@ -38,6 +38,22 @@ export const householdApi = {
   leaveHousehold: async () => {
     const { error } = await supabase.rpc('leave_household');
     if (error) throw toAppError(error, 'Dështoi largimi nga banesa.');
+  },
+
+  // Kërkojnë migrimin 001
+  regenerateCode: async () => {
+    const { data, error } = await supabase.rpc('regenerate_household_code');
+    if (error) throw toAppError(error, 'Dështoi ndërrimi i kodit.');
+    return data;
+  },
+  getPreferences: async (householdId) => {
+    const { data, error } = await supabase.from('households').select('timezone, trash_retention_days').eq('id', householdId).maybeSingle();
+    if (error) throw toAppError(error, 'Dështoi ngarkimi i cilësimeve të banesës.');
+    return data;
+  },
+  setPreferences: async ({ timezone = null, trashRetentionDays = null }) => {
+    const { error } = await supabase.rpc('set_household_preferences', { p_timezone: timezone, p_trash_retention_days: trashRetentionDays });
+    if (error) throw toAppError(error, 'Dështoi ruajtja e cilësimeve të banesës.');
   },
 
   // Anëtarët aktualë të banesës (RLS kthen vetëm shokët e së njëjtës banesë)

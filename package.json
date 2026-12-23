@@ -8,7 +8,9 @@
     "build": "cd frontend && npm install && npm run build",
     "vercel-build": "cd frontend && npm install && npm run build",
     "test": "npm --prefix frontend test",
-    "test:e2e": "npm --prefix frontend run test:e2e"
+    "test:e2e": "npm --prefix frontend run test:e2e",
+    "test:db": "npm --prefix frontend run test:db",
+    "test:browser": "npm --prefix frontend run test:browser"
   },
   "license": "ISC"
 }

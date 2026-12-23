@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
+import { pushOverlay } from '../services/router';
 
 /**
  * Mbështjellësi i përbashkët i modaleve: sfond i errët transparent me blur, mbyllje me Escape
@@ -7,17 +8,22 @@ import React, { useEffect } from 'react';
  * Ngjyrat vijnë nga variablat e temës, prandaj funksionon njësoj në temën e çelët dhe të errët.
  */
 export default function Modal({ isOpen, onClose, labelledBy, size = 'sm', locked = false, className = '', children }) {
+  const latest = useRef({ onClose, locked });
+  latest.current = { onClose, locked };
   useEffect(() => {
     if (!isOpen) return undefined;
-    const onKey = (e) => e.key === 'Escape' && !locked && onClose?.();
+    const close = () => !latest.current.locked && latest.current.onClose?.();
+    const onKey = (e) => e.key === 'Escape' && close();
+    const removeOverlay = pushOverlay(close);
     document.addEventListener('keydown', onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
+      removeOverlay();
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [isOpen, locked, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

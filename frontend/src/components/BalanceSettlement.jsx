@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, HandCoins, Download, X, Undo2, ArrowRight } from 'lucide-react';
-import { expenseApi } from '../api/expenseApi';
+import { settleDebt, undoSettlement, RESULT_MESSAGE } from '../services/expenseActions';
+import { STATUS_LABEL } from './SyncStatus';
 import Modal from './Modal';
 import Avatar from './Avatar';
 import { formatDateSq, formatEuro } from '../utils/balances';
@@ -125,6 +126,7 @@ function BalanceSettlement({
   members = [],
   balance = {},
   settlements = [],
+  pending = [],
   currentUserId,
   householdId,
   onChanged,
@@ -159,16 +161,17 @@ function BalanceSettlement({
     try {
       setSaving(true);
       setModalError(null);
-      await expenseApi.settleUp({
+      const { status } = await settleDebt({
         householdId,
         fromUser: iPay ? currentUserId : activeRow.userId,
         toUser: iPay ? activeRow.userId : currentUserId,
-        amount
+        amount,
+        label: iPay ? `Pagesë për ${activeRow.name}` : `Pagesë nga ${activeRow.name}`
       });
       setActiveRow(null);
-      onChanged?.('Pagesa u regjistrua për gjithë banesën.');
+      onChanged?.(RESULT_MESSAGE[status] || 'Pagesa u regjistrua për gjithë banesën.');
     } catch (err) {
-      setModalError(err.message);
+      setModalError(err.server?.debt > 0 ? `${err.message} Borxhi tani: ${formatEuro(err.server.debt)}.` : err.message);
     } finally {
       setSaving(false);
     }
@@ -177,8 +180,8 @@ function BalanceSettlement({
   const handleUndo = async (id) => {
     try {
       setUndoingId(id);
-      await expenseApi.deleteSettlement(id);
-      onChanged?.('Pagesa u anulua.');
+      const { status } = await undoSettlement(id, 'Anulim pagese');
+      onChanged?.(RESULT_MESSAGE[status] || 'Pagesa u anulua.');
     } catch (err) {
       onError?.(err.message);
     } finally {
@@ -253,12 +256,26 @@ function BalanceSettlement({
                     iOwe ? 'bg-[#0f172a] text-[#ffffff] hover:bg-[#1e293b]' : 'bg-[#ffffff] text-[#0f172a] hover:bg-[#f1f5f9]'
                   }`}
                 >
-                  <HandCoins className="w-4 h-4" />
+                  <HandCoins className="w-4 h-4 hidden min-[360px]:block" />
                   <span>{iOwe ? 'Laje borxhin' : 'Shëno të marrë'}</span>
                 </button>
               </li>
             );
           })}
+        </ul>
+      )}
+
+      {/* Pagesat e padërguara: NUK zbriten nga bilanci derisa serveri t'i konfirmojë */}
+      {pending.length > 0 && (
+        <ul className="relative mt-3 space-y-1">
+          {pending.map((s) => (
+            <li key={s.id} className={`text-xs font-semibold flex justify-between gap-2 ${INK_SOFT}`}>
+              <span className="truncate">
+                {s.from_user === currentUserId ? 'Ti' : s.from_name.split(' ')[0]} → {s.to_user === currentUserId ? 'ty' : s.to_name.split(' ')[0]} · {STATUS_LABEL[s.status]}
+              </span>
+              <span className="shrink-0">{formatEuro(s.amount)}</span>
+            </li>
+          ))}
         </ul>
       )}
 

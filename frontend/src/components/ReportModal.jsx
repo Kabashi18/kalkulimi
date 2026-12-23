@@ -1,10 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import { X, Download, FileText, CheckCircle2, ArrowRight } from 'lucide-react';
 import { expenseApi } from '../api/expenseApi';
-import { formatEuro } from '../utils/balances';
+import { exportFile } from '../services/exportFile';
+import { formatEuro, formatDateSq, expenseDateOf } from '../utils/balances';
 import Modal from './Modal';
 
-export default function ReportModal({ isOpen, onClose, household }) {
+// Modeli i eksportit: të njëjtat shifra që shihen në ekran
+const exportModel = (report, name) => ({
+  title: 'Raporti i Barazimit',
+  subtitle: [`Banesa: ${name}`, `Gjendja më ${formatDateSq(new Date())} (borxhet mbulojnë gjithë historikun)`, `Totali: ${formatEuro(report.totalAmount)} · ${report.memberCount} anëtarë · ${formatEuro(report.perPersonAverage)} për person`],
+  sections: [
+    {
+      name: 'Anëtarët',
+      columns: [{ label: 'Anëtari', type: 'text' }, { label: 'Ka paguar', type: 'money' }, { label: 'Pjesa e tij', type: 'money' }, { label: 'Bilanci', type: 'money' }],
+      rows: report.members.map((m) => [m.name, m.paid, m.owed, m.netBalance])
+    },
+    {
+      name: 'Kush i detyrohet kujt',
+      columns: [{ label: 'Kush paguan', type: 'text' }, { label: 'Kujt', type: 'text' }, { label: 'Shuma', type: 'money' }],
+      rows: report.settlements.map((s) => [s.from, s.to, s.amount])
+    },
+    {
+      name: `Shpenzimet e përbashkëta, ${report.month}`,
+      columns: [{ label: 'Data', type: 'text' }, { label: 'Titulli', type: 'text' }, { label: 'Kategoria', type: 'text' }, { label: 'Pagoi', type: 'text' }, { label: 'Shuma', type: 'money' }],
+      rows: report.expenses.map((e) => [formatDateSq(expenseDateOf(e)), e.title, e.category, e.paid_by_name, e.total_amount])
+    }
+  ]
+});
+
+export default function ReportModal({ onClose, household, v2 }) {
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState(null);
   const [group, setGroup] = useState(null);
@@ -12,36 +36,28 @@ export default function ReportModal({ isOpen, onClose, household }) {
   const [pdfBusy, setPdfBusy] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      loadReport();
-    }
-  }, [isOpen, household?.id]);
+    let active = true;
+    expenseApi
+      .getGroupReport(household, { v2 })
+      .then((res) => {
+        if (!active) return;
+        setReport(res.report);
+        setGroup(res.group);
+      })
+      .catch(() => active && setError('Dështoi ngarkimi i raportit të grupit.'))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [household, v2]);
 
-  const loadReport = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await expenseApi.getGroupReport(household);
-      setReport(res.report);
-      setGroup(res.group);
-    } catch (err) {
-      setError('Dështoi ngarkimi i raportit të grupit.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (!isOpen) return null;
-
-  // jsPDF (+ html2canvas) ngarkohet vetëm kur klikohet "Shkarko PDF", jo në hapjen e parë të faqes
   const handleDownloadPdf = async () => {
     if (!report || pdfBusy) return;
     try {
       setPdfBusy(true);
-      const { generatePdfReport } = await import('../utils/generatePdfReport');
-      generatePdfReport(report, group?.name || 'Banesa');
-    } catch {
-      setError('Dështoi gjenerimi i PDF-së. Kontrolloni internetin dhe provoni sërish.');
+      await exportFile('pdf', exportModel(report, household.name), `Raporti_Barazimit_${report.month}`);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setPdfBusy(false);
     }
@@ -57,7 +73,7 @@ export default function ReportModal({ isOpen, onClose, household }) {
             </div>
             <div>
               <h2 id="report-title" className="text-xl font-extrabold tracking-tight text-slate-900">Raporti i Barazimit</h2>
-              <p className="text-xs text-slate-500">{group?.name || 'Banesa'} • {report?.month || 'Muaji Aktual'}</p>
+              <p className="text-xs text-slate-500">{group?.name || 'Banesa'} • gjendja deri sot</p>
             </div>
           </div>
           <button
