@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Lightbulb, Home, Utensils, Wifi, Droplets, Receipt, Sparkles, MoreVertical, Edit2, Trash2, Users, Lock, Paperclip } from 'lucide-react';
 import { expenseEffectFor, formatEuro } from '../utils/balances';
 import Avatar from './Avatar';
+import { STATUS_LABEL } from './SyncStatus';
 
 export const getCategoryDetails = (category = '') => {
   const cat = category.toLowerCase();
@@ -45,7 +46,7 @@ function ExpenseItem({ expense, currentUserId, payerAvatarUrl, onEdit, onDelete,
   }, [showMenu]);
 
   return (
-    <div className="group relative flex items-center px-3.5 py-3">
+    <div data-testid="expense" className="group relative flex items-center px-3.5 py-3">
       <div className={`relative w-10 h-10 rounded-xl flex items-center justify-center mr-3 shrink-0 ${bg}`}>
         <Icon className={`w-5 h-5 ${color}`} />
         {/* Kush e pagoi: fotoja (ose inicialet) e paguesit në qoshe, vetëm te shpenzimet e përbashkëta */}
@@ -60,9 +61,9 @@ function ExpenseItem({ expense, currentUserId, payerAvatarUrl, onEdit, onDelete,
         <div className="flex items-center min-w-0">
           <p className="text-sm font-semibold text-slate-900 truncate">{expense.title}</p>
           {/* Fatura: ikona hap foton në madhësi të plotë (fotoja ngarkohet vetëm kur klikohet) */}
-          {expense.receipt_signed_url && (
+          {expense.receipt_url && (
             <button
-              onClick={() => onViewReceipt?.({ url: expense.receipt_signed_url, title: expense.title })}
+              onClick={() => onViewReceipt?.(expense)}
               className="ml-1.5 shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 text-[11px] font-semibold cursor-pointer"
               aria-label={`Shiko faturën e ${expense.title}`}
               title="Shiko faturën"
@@ -83,6 +84,9 @@ function ExpenseItem({ expense, currentUserId, payerAvatarUrl, onEdit, onDelete,
             {customSplit && (expense.split_mode === 'percent' ? ' · me %' : ' · shuma të ndryshme')}
           </span>
         </p>
+        {expense.syncStatus && (
+          <p className={`text-[11px] font-semibold ${['pending', 'syncing'].includes(expense.syncStatus) ? 'text-amber-600' : 'text-rose-600'}`}>{STATUS_LABEL[expense.syncStatus]}</p>
+        )}
       </div>
 
       <div className="text-right shrink-0">

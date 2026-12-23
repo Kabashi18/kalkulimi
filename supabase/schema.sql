@@ -5,6 +5,20 @@
 -- Skedari është idempotent: mund të ekzekutohet sërish pa prishur të dhënat ekzistuese.
 -- ==============================================================================
 
+-- Pas migrimeve (supabase/migrations) ky skedar NUK guxon të ekzekutohet sërish: do t'i kthente funksionet
+-- e borxheve në versionin e vjetër dhe shpenzimet në kosh do të numëroheshin përsëri.
+do $$
+declare applied boolean := false;
+begin
+  if to_regclass('public.app_migrations') is not null then
+    execute 'select exists (select 1 from public.app_migrations)' into applied;
+  end if;
+  if applied then
+    raise exception 'Kjo databazë i ka migrimet e reja. Mos e ekzekutoni më schema.sql; përdorni supabase/migrations.';
+  end if;
+end;
+$$;
+
 -- ------------------------------------------------------------------------------
 -- 1. TABELAT
 -- ------------------------------------------------------------------------------

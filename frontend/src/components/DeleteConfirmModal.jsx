@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import Modal from './Modal';
 import { formatEuro } from '../utils/balances';
 
-export default function DeleteConfirmModal({ isOpen, onClose, onConfirm, expense, loading }) {
+export default function DeleteConfirmModal({ isOpen, onClose, onConfirm, expense, loading, toTrash = false }) {
   if (!isOpen || !expense) return null;
 
   return (
@@ -17,7 +17,8 @@ export default function DeleteConfirmModal({ isOpen, onClose, onConfirm, expense
         </h3>
         
         <p className="text-sm text-slate-500 text-center mb-6 leading-relaxed">
-          Po fshini shpenzimin <strong className="text-slate-800 font-semibold">"{expense.title}"</strong> me vlerë prej <strong className="text-slate-900 font-bold">{formatEuro(expense.total_amount)}</strong>. Ky veprim nuk mund të kthehet prapa.
+          Po fshini shpenzimin <strong className="text-slate-800 font-semibold">"{expense.title}"</strong> me vlerë prej <strong className="text-slate-900 font-bold">{formatEuro(expense.total_amount)}</strong>.{' '}
+          {toTrash ? 'Zhvendoset në kosh dhe mund ta riktheni prej andej.' : 'Ky veprim nuk mund të kthehet prapa.'}
         </p>
 
         <div className="flex gap-3">
@@ -30,7 +31,7 @@ export default function DeleteConfirmModal({ isOpen, onClose, onConfirm, expense
           </button>
           
           <button
-            onClick={() => onConfirm(expense.id)}
+            onClick={() => onConfirm()}
             disabled={loading}
             className="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold flex items-center justify-center space-x-1 shadow-sm shadow-rose-600/30 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
           >

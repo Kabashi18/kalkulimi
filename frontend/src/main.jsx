@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import ErrorBoundary, { FatalErrorScreen } from './components/ErrorBoundary.jsx'
 import './index.css'
+import { registerServiceWorker } from './services/appUpdate.js'
 
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
@@ -32,3 +33,5 @@ import('./App.jsx')
       />,
     )
   })
+
+registerServiceWorker()

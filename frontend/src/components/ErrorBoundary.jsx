@@ -1,4 +1,5 @@
 import React from 'react';
+import { monitor } from '../lib/monitor';
 
 // Ekrani i gabimit: përdoret nga ErrorBoundary dhe nga main.jsx (kur dështon ngarkimi i App-it).
 // Përdor stile inline që të shfaqet edhe nëse CSS-ja nuk është ngarkuar.
@@ -38,6 +39,8 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error('Gabim i pakapur në aplikacion:', error, info?.componentStack);
+    monitor.report('react', error);
+    monitor.flush();
   }
 
   render() {

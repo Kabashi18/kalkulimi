@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import DashboardScreen from './screens/DashboardScreen';
-import AddExpenseScreen from './screens/AddExpenseScreen';
 import LoginScreen from './screens/LoginScreen';
 import RegisterScreen from './screens/RegisterScreen';
 import HouseholdSetupScreen from './screens/HouseholdSetupScreen';
@@ -9,7 +8,16 @@ import ResetPasswordScreen from './screens/ResetPasswordScreen';
 import { authApi } from './api/authApi';
 import { householdApi } from './api/householdApi';
 import { pushApi } from './api/pushApi';
+import LogoutDialog from './components/LogoutDialog';
+import UpdateBanner from './components/UpdateBanner';
 import { isSupabaseConfigured, supabaseConfigError } from './lib/supabaseClient';
+import { openWorkspace, closeWorkspace, clearWorkspace, forgetHousehold, loadWithSnapshot, getWorkspace, syncNow } from './services/workspace';
+import { resetHouseholdData } from './services/householdData';
+import { resetRoute, navigate } from './services/router';
+import { installMonitor, monitor } from './lib/monitor';
+import { sendClientEvents } from './api/operationsApi';
+
+installMonitor(sendClientEvents);
 
 const FullScreenSpinner = ({ text }) => (
   <div className="my-auto text-center">
@@ -40,11 +48,10 @@ export default function App() {
   const [session, setSession] = useState(undefined); // undefined = ende duke u kontrolluar
   const [profile, setProfile] = useState(undefined);
   const [profileError, setProfileError] = useState(null);
-  const [currentScreen, setCurrentScreen] = useState('dashboard');
   const [authView, setAuthView] = useState('login');
   const [registrationNotice, setRegistrationNotice] = useState(null);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [expenseToEdit, setExpenseToEdit] = useState(null);
+  const [logout, setLogout] = useState(null); // null | { count, busy }
+  const loggingOut = useRef(false);
   // true kur përdoruesi ka hapur lidhjen e rivendosjes së fjalëkalimit nga email-i
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [lastEmail, setLastEmail] = useState('');
@@ -56,7 +63,15 @@ export default function App() {
     return authApi.onAuthChange((nextSession, event) => {
       setSession(nextSession);
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
+      if (event === 'SIGNED_OUT' && !loggingOut.current) monitor.report('auth', 'session ended');
     });
+  }, []);
+
+  // Klikimi i një njoftimi push kur aplikacioni është i hapur
+  useEffect(() => {
+    const onMessage = (e) => e.data?.type === 'OPEN' && e.data.screen && navigate(e.data.screen);
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
   }, []);
 
   const userId = session?.user?.id;
@@ -64,7 +79,9 @@ export default function App() {
   const loadProfile = useCallback(async () => {
     try {
       setProfileError(null);
-      setProfile(await householdApi.getMyProfile());
+      const { data } = await loadWithSnapshot('@profile', householdApi.getMyProfile);
+      if (data?.household && data.id === getWorkspace().userId) openWorkspace(data.id, data.household.id);
+      setProfile(data);
     } catch (err) {
       setProfileError(err.message);
       setProfile(null);
@@ -72,51 +89,59 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setProfile(undefined);
+    resetHouseholdData();
     if (userId) {
-      setProfile(undefined);
+      openWorkspace(userId);
       loadProfile();
       // Nëse ky përdorues i ka aktivizuar njoftimet më parë në këtë pajisje, rilidh subskriptimin
       pushApi.sync(userId).catch(() => {});
-    } else {
-      setProfile(undefined);
+    } else if (session === null) {
+      // Sesioni mbaroi: të dhënat hiqen nga memoria; ndryshimet e padërguara mbeten të enkriptuara për pronarin e tyre
+      closeWorkspace();
+      resetRoute();
     }
-  }, [userId, loadProfile]);
+  }, [userId, loadProfile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRegisterSuccess = ({ email, message }) => {
     setRegistrationNotice({ email, message });
     setAuthView('login');
   };
 
-  const handleLogout = async () => {
-    // Pajisja nuk merr më njoftime për llogarinë që del (duhet sesioni, ndaj para daljes)
-    await pushApi.detachDevice().catch(() => {});
+  const finishLogout = async (keepPending) => {
+    loggingOut.current = true;
+    setLogout((l) => ({ ...l, busy: true }));
+    // Pajisja nuk merr më njoftime për llogarinë që del (duhet sesioni, ndaj para daljes); nuk e vonon daljen pa internet
+    if (navigator.onLine) await Promise.race([pushApi.detachDevice().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+    await clearWorkspace({ keepPending });
     await authApi.logout();
-    setExpenseToEdit(null);
+    resetHouseholdData();
+    resetRoute();
+    setSession(null);
+    loggingOut.current = false;
+    setLogout(null);
     setRegistrationNotice(null);
-    setCurrentScreen('dashboard');
     setAuthView('login');
   };
-
-  const handleExpenseSaved = () => {
-    setRefreshKey((prev) => prev + 1);
-    setExpenseToEdit(null);
-    setCurrentScreen('dashboard');
+  const pendingCount = () => getWorkspace().ops.filter((o) => o.status !== 'synced').length;
+  const handleLogout = () => {
+    const count = pendingCount();
+    if (count > 0) setLogout({ count, busy: false });
+    else finishLogout(false);
+  };
+  const syncThenLogout = async () => {
+    setLogout((l) => ({ ...l, busy: true }));
+    await syncNow({ force: true });
+    const count = pendingCount();
+    if (count > 0) setLogout({ count, busy: false });
+    else await finishLogout(false);
   };
 
-  // Të qëndrueshme: i kalohen çdo ExpenseItem-i (React.memo) në Dashboard
-  const handleNavigateToAdd = useCallback(() => {
-    setExpenseToEdit(null);
-    setCurrentScreen('addExpense');
-  }, []);
-
-  const handleNavigateToEdit = useCallback((expense) => {
-    setExpenseToEdit(expense);
-    setCurrentScreen('addExpense');
-  }, []);
-
-  const handleBackToDashboard = () => {
-    setExpenseToEdit(null);
-    setCurrentScreen('dashboard');
+  const handleLeftHousehold = async () => {
+    await forgetHousehold();
+    resetHouseholdData();
+    resetRoute();
+    await loadProfile();
   };
 
   const renderContent = () => {
@@ -188,26 +213,7 @@ export default function App() {
       // fund të ekranit. Në telefon app-i zë gjithë ekranin; në kompjuter shfaqet si "telefon" në mes.
       <div className="fixed inset-0 sm:inset-auto w-full sm:max-w-md bg-white sm:rounded-3xl shadow-xl sm:border sm:border-slate-200/80 overflow-hidden flex flex-col h-[100dvh] sm:h-[min(850px,calc(100dvh-3rem))] sm:relative sm:my-auto">
         <main className="flex-1 flex flex-col min-h-0">
-          {currentScreen === 'dashboard' ? (
-            <DashboardScreen
-              key={refreshKey}
-              user={profile}
-              household={profile.household}
-              onLogout={handleLogout}
-              onLeftHousehold={loadProfile}
-              onProfileChanged={loadProfile}
-              onNavigateToAdd={handleNavigateToAdd}
-              onNavigateToEdit={handleNavigateToEdit}
-            />
-          ) : (
-            <AddExpenseScreen
-              onBack={handleBackToDashboard}
-              onExpenseAdded={handleExpenseSaved}
-              currentUserId={profile.id}
-              household={profile.household}
-              expenseToEdit={expenseToEdit}
-            />
-          )}
+          <DashboardScreen user={profile} household={profile.household} onLogout={handleLogout} onLeftHousehold={handleLeftHousehold} onProfileChanged={loadProfile} />
         </main>
       </div>
     );
@@ -216,6 +222,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 sm:bg-slate-100/80 flex flex-col justify-center items-center p-4 sm:p-6 text-slate-900 antialiased selection:bg-indigo-500 selection:text-white">
       {renderContent()}
+      {logout && (
+        <LogoutDialog {...logout} online={navigator.onLine} onSync={syncThenLogout} onKeep={() => finishLogout(true)} onDiscard={() => finishLogout(false)} onClose={() => setLogout(null)} />
+      )}
+      <UpdateBanner />
     </div>
   );
 }

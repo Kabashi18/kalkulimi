@@ -1,20 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, Check, Users, Lock, CalendarDays, Zap, Home, Utensils, Wifi, Droplets, Receipt, Sparkles, ChevronDown, AlertCircle, Camera, Paperclip, Trash2 } from 'lucide-react';
-import { expenseApi, isPersonalExpense } from '../api/expenseApi';
-import { householdApi } from '../api/householdApi';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { ArrowLeft, Check, Users, Lock, CalendarDays, ChevronDown, AlertCircle, Camera, Paperclip, Trash2 } from 'lucide-react';
+import { expenseApi } from '../api/expenseApi';
+import { saveExpense } from '../services/expenseActions';
+import { useLeaveGuard } from '../services/router';
 import { compressReceipt } from '../lib/receiptImage';
 import ReceiptViewer from '../components/ReceiptViewer';
-import { todayISO, computeSplitAmounts, formatEuro, expenseDateOf, dayLabel } from '../utils/balances';
-
-const CATEGORIES = [
-  { id: 'Rrymë', name: 'Rrymë', Icon: Zap, color: 'text-amber-600 bg-amber-50' },
-  { id: 'Banesë', name: 'Qira / Banesë', Icon: Home, color: 'text-indigo-600 bg-indigo-50' },
-  { id: 'Ushqim', name: 'Ushqim & Market', Icon: Utensils, color: 'text-emerald-600 bg-emerald-50' },
-  { id: 'Internet', name: 'Internet / TV', Icon: Wifi, color: 'text-sky-600 bg-sky-50' },
-  { id: 'Ujë', name: 'Ujë', Icon: Droplets, color: 'text-blue-600 bg-blue-50' },
-  { id: 'Pastrim', name: 'Pastrim', Icon: Sparkles, color: 'text-pink-600 bg-pink-50' },
-  { id: 'Të tjera', name: 'Të tjera', Icon: Receipt, color: 'text-slate-600 bg-slate-100' }
-];
+import ConfirmDialog from '../components/ConfirmDialog';
+import { CATEGORIES } from '../lib/categories';
+import { isPersonalExpense, parseAmount, todayISO, computeSplitAmounts, formatEuro, expenseDateOf, dayLabel } from '../utils/balances';
 
 const SPLIT_MODES = [
   { id: 'equal', label: 'Barabartë' },
@@ -39,7 +32,7 @@ const Chip = ({ active, onClick, children }) => (
   </button>
 );
 
-export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId, household, expenseToEdit = null }) {
+export default function AddExpenseScreen({ onBack, onSaved, currentUserId, household, members: currentMembers, expenseToEdit = null }) {
   const isEditing = !!expenseToEdit;
 
   const [title, setTitle] = useState(expenseToEdit ? expenseToEdit.title : '');
@@ -52,8 +45,13 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
   );
 
   // Anëtarët realë të banesës; si parazgjedhje ndahet me të gjithë
-  const [members, setMembers] = useState([]);
-  const [selectedIds, setSelectedIds] = useState(expenseToEdit?.member_ids?.length ? expenseToEdit.member_ids : null);
+  // (te një shpenzim i vjetër mbeten edhe ish-anëtarët: heqja e tyre do t'i ndryshonte borxhet e të tjerëve)
+  const members = useMemo(() => {
+    const former = (expenseToEdit?.member_ids || []).filter((id) => !currentMembers.some((m) => m.id === id));
+    return [...currentMembers, ...former.map((id) => ({ id, name: 'Ish-anëtar', former: true }))];
+  }, [currentMembers, expenseToEdit]);
+  const [chosenIds, setSelectedIds] = useState(expenseToEdit?.member_ids?.length ? expenseToEdit.member_ids : null);
+  const selected = chosenIds ?? currentMembers.map((m) => m.id);
   // Data e shpenzimit (p.sh. fatura e shtatorit e regjistruar në tetor)
   const [expenseDate, setExpenseDate] = useState(expenseToEdit?.expense_date || todayISO());
   // Paguesi është gjithmonë përdoruesi i kyçur; te ndryshimi ruhet paguesi origjinal i shpenzimit
@@ -86,7 +84,24 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
   const closeViewer = useCallback(() => setViewerOpen(false), []);
   // Nëse shpenzimi u ruajt, por fatura dështoi, "Ruaj" i dytë e përditëson atë (pa dublikatë)
   const [savedId, setSavedId] = useState(null);
-  const existingReceiptUrl = removeExistingReceipt ? null : expenseToEdit?.receipt_signed_url || null;
+  const [savedReceiptUrl, setSavedReceiptUrl] = useState(null);
+  const existingReceiptUrl = removeExistingReceipt ? null : savedReceiptUrl;
+  useEffect(() => {
+    if (!expenseToEdit?.receipt_url) return undefined;
+    let active = true;
+    expenseApi.getReceiptUrl(expenseToEdit.receipt_url).then((url) => active && setSavedReceiptUrl(url)).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [expenseToEdit]);
+
+  // Dalja me ndryshime të paruajtura kërkon konfirmim (edhe butoni "prapa" dhe përditësimi i aplikacionit)
+  const snapshot = JSON.stringify([title, amount, category, expenseType, chosenIds, expenseDate, splitMode, splitValues, Boolean(receiptFile), removeExistingReceipt]);
+  const initialSnapshot = useRef(snapshot);
+  const dirty = snapshot !== initialSnapshot.current;
+  const [askLeave, setAskLeave] = useState(false);
+  useLeaveGuard(dirty || loading, () => !loading && setAskLeave(true));
+  const handleBack = () => (loading ? null : dirty ? setAskLeave(true) : onBack());
   const shownReceipt = receiptPreview || existingReceiptUrl;
 
   useEffect(() => () => receiptPreview && URL.revokeObjectURL(receiptPreview), [receiptPreview]);
@@ -114,36 +129,26 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
     if (expenseToEdit?.receipt_url) setRemoveExistingReceipt(true);
   };
 
-  useEffect(() => {
-    householdApi
-      .getMembers(household.id)
-      .then((list) => {
-        setMembers(list);
-        setSelectedIds((prev) => prev ?? list.map((m) => m.id));
-      })
-      .catch((err) => setErrorMsg(err.message));
-  }, [household.id]);
-
-  const selected = selectedIds || [];
   const memberCount = selected.length;
   // Rendi i anëtarëve në ndarje ndjek listën e banesës (që shumat të mos ndërrojnë vend)
   const orderedSelected = members.length ? members.filter((m) => selected.includes(m.id)).map((m) => m.id) : selected;
 
   const toggleMember = (id) => {
-    setSelectedIds((prev) => {
-      const list = prev || [];
-      return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-    });
+    setSelectedIds(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   };
 
-  // Pranohet edhe presja si ndarës dhjetor ("23,50")
-  const numericAmount = parseFloat(String(amount).replace(',', '.')) || 0;
+  const numericAmount = parseAmount(amount) || 0;
   const isShared = expenseType === 'shared';
-  const parsedValues = Object.fromEntries(Object.entries(splitValues).map(([k, v]) => [k, String(v).replace(',', '.')]));
+  const parsedValues = Object.fromEntries(
+    Object.entries(splitValues).map(([k, v]) => [k, splitMode === 'percent' ? String(v).replace(',', '.') : parseAmount(v) || 0])
+  );
   const split = computeSplitAmounts(numericAmount, orderedSelected, splitMode, parsedValues);
   const perPerson = memberCount > 0 ? numericAmount / memberCount : numericAmount;
   const customSplit = isShared && splitMode !== 'equal' && memberCount > 1;
-  const splitInvalid = customSplit && !!split.error;
+  const splitKey = JSON.stringify([numericAmount, splitMode, splitValues, [...selected].sort()]);
+  const initialSplitKey = useRef(splitKey);
+  const splitUntouched = isEditing && !isPersonalExpense(expenseToEdit) && splitKey === initialSplitKey.current;
+  const splitInvalid = customSplit && !splitUntouched && !!split.error;
 
   // Kur zgjidhet "Shuma" ose "%", fushat plotësohen me ndarjen e barabartë si pikënisje
   const changeSplitMode = (mode) => {
@@ -184,11 +189,16 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
     setErrorMsg(null);
 
     if (!amount || numericAmount <= 0) {
-      setErrorMsg('Shkruani shumën e shpenzimit.');
+      setErrorMsg(amount ? 'Shuma nuk është e qartë. Shkruajeni si 23,50.' : 'Shkruani shumën e shpenzimit.');
       return;
     }
     if (!title.trim()) {
       setErrorMsg('Shkruani për çfarë ishte shpenzimi.');
+      return;
+    }
+    if (isShared && members.length === 0) {
+      // Pa listën e anëtarëve ndarja do të ishte hamendje
+      setErrorMsg(navigator.onLine ? 'Anëtarët e banesës po ngarkohen. Provoni sërish pas pak.' : 'Anëtarët e banesës nuk janë ruajtur ende në këtë pajisje. Lidhuni me internetin ose zgjidhni "Vetëm për mua".');
       return;
     }
     if (isShared && memberCount === 0) {
@@ -204,36 +214,27 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
 
     try {
       setLoading(true);
-      const payload = {
+      const form = {
         title: title.trim(),
         total_amount: numericAmount,
         category,
         isPersonal: !isShared,
-        member_ids: isShared ? orderedSelected : [],
+        member_ids: isShared ? (splitUntouched ? expenseToEdit.member_ids : orderedSelected) : [],
         split_mode: customSplit ? splitMode : 'equal',
-        split_amounts: customSplit ? split.amounts : null,
+        // Pa prekur ndarjen ruhen pjesët ekzistuese (përqindjet e rrumbullakosura mund të lëviznin një cent)
+        split_amounts: customSplit ? (splitUntouched ? expenseToEdit.splits.map((s) => s.amount_owed) : split.amounts) : null,
         paid_by: isShared ? paidBy : currentUserId,
         expense_date: expenseDate
       };
-      let expenseId = expenseToEdit?.id ?? savedId;
-      if (expenseId) {
-        await expenseApi.updateExpense(expenseId, payload);
-      } else {
-        const created = await expenseApi.createExpense(payload);
-        expenseId = created.data.id;
-        setSavedId(expenseId);
-      }
-
-      // Fatura: ngarkohet pasi shpenzimi ekziston (lidhja kërkon id-në e tij)
-      try {
-        if (receiptFile) await expenseApi.attachReceipt(expenseId, household.id, receiptFile);
-        else if (removeExistingReceipt && expenseToEdit?.receipt_url) await expenseApi.removeReceipt(expenseId);
-      } catch (err) {
-        setErrorMsg(`Shpenzimi u ruajt, por fatura jo: ${err.message} Shtypni "Ruaj" për të provuar sërish.`);
-        return;
-      }
-      onExpenseAdded?.();
-      onBack?.();
+      const outcome = await saveExpense({
+        expense: expenseToEdit || (savedId ? { id: savedId } : null),
+        form,
+        receipt: receiptFile || (removeExistingReceipt && expenseToEdit?.receipt_url ? null : undefined),
+        userId: currentUserId,
+        householdId: household.id,
+        onSaved: setSavedId
+      });
+      onSaved(outcome);
     } catch (err) {
       setErrorMsg(err.message || 'Ndodhi një gabim gjatë ruajtjes së shpenzimit.');
     } finally {
@@ -247,7 +248,7 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
       <header className="px-4 py-3 border-b border-slate-100 flex items-center space-x-2 sticky top-0 bg-white z-10">
         <button
           type="button"
-          onClick={onBack}
+          onClick={handleBack}
           className="w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
           aria-label="Kthehu"
         >
@@ -374,11 +375,11 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
                   {members.map((m) => (
                     <Chip key={m.id} active={selected.includes(m.id)} onClick={() => toggleMember(m.id)}>
                       {selected.includes(m.id) && <Check className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />}
-                      {m.id === currentUserId ? 'Unë' : m.name.split(' ')[0]}
+                      {m.id === currentUserId ? 'Unë' : m.former ? m.name : m.name.split(' ')[0]}
                     </Chip>
                   ))}
                 </div>
-                {members.length === 1 && (
+                {currentMembers.length === 1 && (
                   <p className="text-sm text-slate-500 mt-2">
                     Je i vetëm në banesë. Fto shokët me kodin <strong>{household.code}</strong>.
                   </p>
@@ -515,6 +516,10 @@ export default function AddExpenseScreen({ onBack, onExpenseAdded, currentUserId
       </div>
 
       <ReceiptViewer url={viewerOpen ? shownReceipt : null} title={title.trim() || 'Shpenzim i ri'} onClose={closeViewer} />
+
+      <ConfirmDialog isOpen={askLeave} tone="warning" title="Të braktisen ndryshimet?" confirmLabel="Braktisi" cancelLabel="Vazhdo" onConfirm={() => (setAskLeave(false), onBack())} onClose={() => setAskLeave(false)}>
+        Shpenzimi nuk është ruajtur ende.
+      </ConfirmDialog>
 
       {/* 7. Butoni "Ruaj": gjithmonë i dukshëm poshtë */}
       <div className="px-5 py-4 border-t border-slate-100 bg-white">

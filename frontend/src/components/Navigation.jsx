@@ -32,23 +32,14 @@ function Tab({ isActive, onClick, Icon, label }) {
   );
 }
 
-// `hidden`: gjatë scroll-it në mes të faqes shiriti largohet poshtë dhe rishfaqet
-// në krye ose në fund të faqes (shih DashboardScreen).
-function Navigation({ active, onNavigate, onAdd, hidden = false }) {
+function Navigation({ active, onNavigate, onAdd }) {
   return (
     <nav
-      className={`absolute bottom-0 inset-x-0 z-30 px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pointer-events-none transition-all duration-300 ease-out ${
-        hidden ? 'translate-y-[calc(100%+2rem)] opacity-0' : 'translate-y-0 opacity-100'
-      }`}
+      className="absolute bottom-0 inset-x-0 z-30 px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pointer-events-none"
       aria-label="Navigimi kryesor"
-      aria-hidden={hidden || undefined}
-      /* inert: butonat e fshehur nuk marrin fokus me tastierë */
-      inert={hidden ? '' : undefined}
     >
       <div
-        className={`grid grid-cols-3 items-center rounded-[28px] bg-white ring-1 ring-slate-200/80 shadow-[0_8px_24px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.04)] ${
-          hidden ? '' : 'pointer-events-auto'
-        }`}
+        className="pointer-events-auto grid grid-cols-3 items-center rounded-[28px] bg-white ring-1 ring-slate-200/80 shadow-[0_8px_24px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.04)]"
       >
         <Tab isActive={active === 'home'} onClick={() => onNavigate('home')} Icon={Home} label="Dashboard" />
 

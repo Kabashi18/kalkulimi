@@ -6,13 +6,8 @@
 
 import { supabase, toAppError } from '../lib/supabaseClient';
 import { householdApi } from './householdApi';
-import {
-  isPersonalExpense,
-  computeBalancesForUser,
-  computeGroupReport,
-  computeMonthlyOutOfPocket,
-  monthLabel
-} from '../utils/balances';
+import { authApi } from './authApi';
+import { isPersonalExpense, computeGroupReport, groupReportFromLedger, monthLabel, startOfMonth, isInMonth, todayISO } from '../utils/balances';
 
 export { isPersonalExpense };
 
@@ -52,47 +47,46 @@ const removeReceiptFile = async (path) => {
   }
 };
 
-// URL të përkohshme për të gjitha faturat me një kërkesë të vetme: { [rruga]: url }
-const signReceiptUrls = async (paths) => {
-  const unique = [...new Set(paths.filter(Boolean))];
-  if (unique.length === 0) return {};
-  const { data, error } = await supabase.storage.from(RECEIPTS_BUCKET).createSignedUrls(unique, RECEIPT_URL_TTL_SECONDS);
-  if (error || !data) return {};
-  return Object.fromEntries(data.filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
-};
-
 // Sesioni lexohet lokalisht (pa kërkesë shtesë te Auth); siguria zbatohet nga RLS në databazë
 const getCurrentUserId = async () => {
-  const { data } = await supabase.auth.getSession();
-  if (!data?.session?.user) throw new Error('Sesioni ka skaduar. Ju lutem kyçuni sërish.');
-  return data.session.user.id;
+  const session = await authApi.getSession();
+  if (!session?.user) throw new Error('Sesioni ka skaduar. Ju lutem kyçuni sërish.');
+  return session.user.id;
 };
 
-// Ngarkon gjithçka për banesën në paralel
-const fetchHouseholdData = async (householdId) => {
-  const [members, expensesRes, settlementsRes] = await Promise.all([
-    householdApi.getMembers(householdId),
-    supabase
-      .from('expenses')
-      .select('id, household_id, paid_by, created_by, title, total_amount, category, is_personal, expense_date, split_mode, receipt_url, created_at, splits:expense_splits(user_id, amount_owed)')
-      .eq('household_id', householdId)
-      .order('expense_date', { ascending: false })
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('settlements')
-      .select('id, from_user, to_user, amount, created_by, created_at')
-      .eq('household_id', householdId)
-      .order('created_at', { ascending: false })
-  ]);
+const EXPENSE_COLUMNS =
+  'id, household_id, paid_by, created_by, title, total_amount, category, is_personal, expense_date, split_mode, receipt_url, created_at, splits:expense_splits(user_id, amount_owed)';
+const expenseColumns = (v2) => (v2 ? EXPENSE_COLUMNS.replace('created_at', 'created_at, version') : EXPENSE_COLUMNS);
+const PAGE = 1000;
 
-  if (expensesRes.error) throw toAppError(expensesRes.error, 'Dështoi ngarkimi i shpenzimeve.');
-  if (settlementsRes.error) throw toAppError(settlementsRes.error, 'Dështoi ngarkimi i pagesave.');
+/** Supabase kthen më së shumti 1000 rreshta për kërkesë: lexohen të gjitha faqet, përndryshe shumat do të ishin të gabuara. */
+export const fetchAll = async (makeQuery, fallback) => {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await makeQuery().range(from, from + PAGE - 1);
+    if (error) throw toAppError(error, fallback);
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
+};
 
-  return {
-    members,
-    expenses: (expensesRes.data || []).map(normalizeExpense),
-    settlements: (settlementsRes.data || []).map(normalizeSettlement)
-  };
+const expensesQuery = (householdId, { v2 = false, from, to, category, paidBy, scopeUser } = {}) => {
+  let q = supabase.from('expenses').select(expenseColumns(v2)).eq('household_id', householdId);
+  if (from) q = q.gte('expense_date', from);
+  if (to) q = q.lte('expense_date', to);
+  if (category) q = q.eq('category', category);
+  if (paidBy) q = q.eq('paid_by', paidBy);
+  if (scopeUser === null) q = q.eq('is_personal', false);
+  // `id` në fund e bën renditjen të qëndrueshme mes faqeve
+  return q.order('expense_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+};
+const settlementsQuery = (householdId) =>
+  supabase.from('settlements').select('id, from_user, to_user, amount, created_by, created_at').eq('household_id', householdId).order('created_at', { ascending: false }).order('id', { ascending: false });
+
+const rpc = async (name, args, fallback) => {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw toAppError(error, fallback);
+  return data;
 };
 
 const saveExpense = async (
@@ -127,44 +121,52 @@ const saveExpense = async (
 };
 
 export const expenseApi = {
-  // 1. Përmbledhja për Dashboard-in: borxhet, totali mujor, kategoritë, lista
-  getSummary: async (householdId) => {
-    const userId = await getCurrentUserId();
-    const { members, expenses, settlements } = await fetchHouseholdData(householdId);
-    const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Ish-anëtar';
-    const receiptUrls = await signReceiptUrls(expenses.map((e) => e.receipt_url));
+  // 1. Leximi. `v2` = databaza i ka migrimet (kolona `version`, bilancet nga serveri)
+  listExpenses: async (householdId, filters) =>
+    (await fetchAll(() => expensesQuery(householdId, filters), 'Dështoi ngarkimi i shpenzimeve.')).map(normalizeExpense),
 
-    const enrichedExpenses = expenses.map((exp) => {
-      const isPayer = exp.paid_by === userId;
-      const mySplit = exp.splits.find((s) => s.user_id === userId);
-      return {
-        ...exp,
-        paid_by_user_id: exp.paid_by,
-        paid_by_name: nameOf(exp.paid_by),
-        is_payer: isPayer ? 1 : 0,
-        // Ndryshimi / fshirja lejohet për paguesin dhe për atë që e regjistroi
-        can_edit: isPayer || exp.created_by === userId,
-        my_split_amount: exp.isPersonal ? exp.total_amount : (mySplit?.amount_owed ?? 0),
-        member_ids: exp.splits.map((s) => s.user_id),
-        // URL e përkohshme e fotos së faturës (null nëse s'ka ose nuk lejohet)
-        receipt_signed_url: exp.receipt_url ? receiptUrls[exp.receipt_url] || null : null
-      };
-    });
-
-    return {
-      summary: {
-        currentMonth: { totalPaidOutOfPocket: computeMonthlyOutOfPocket(userId, expenses, new Date(), settlements) },
-        settlementBalance: computeBalancesForUser(userId, expenses, settlements, members)
-      },
-      expenses: enrichedExpenses,
-      settlements: settlements.map((s) => ({
-        ...s,
-        from_name: nameOf(s.from_user),
-        to_name: nameOf(s.to_user)
-      })),
-      members,
-      currentUserId: userId
+  listSettlements: async (householdId, { from, before, limit } = {}) => {
+    const query = () => {
+      let q = settlementsQuery(householdId);
+      if (from) q = q.gte('created_at', from);
+      if (before) q = q.lt('created_at', before);
+      return q;
     };
+    if (!limit) return (await fetchAll(query, 'Dështoi ngarkimi i pagesave.')).map(normalizeSettlement);
+    const { data, error } = await query().limit(limit);
+    if (error) throw toAppError(error, 'Dështoi ngarkimi i pagesave.');
+    return data.map(normalizeSettlement);
+  },
+
+  hasExpenses: async (householdId) => {
+    const { data, error } = await supabase.from('expenses').select('id').eq('household_id', householdId).limit(1);
+    if (error) throw toAppError(error, 'Dështoi ngarkimi i shpenzimeve.');
+    return data.length > 0;
+  },
+
+  // Kërkimi në të gjithë muajt bëhet në server (jo mbi listën e ngarkuar)
+  searchExpenses: async (householdId, { v2, query = '', category, paidBy, limit = 100 }) => {
+    let q = expensesQuery(householdId, { v2, category, paidBy });
+    const text = query.trim().replace(/[\\%_]/g, '\\$&');
+    if (text) q = q.ilike('title', `%${text}%`);
+    const { data, error } = await q.limit(limit);
+    if (error) throw toAppError(error, 'Dështoi kërkimi.');
+    return data.map(normalizeExpense);
+  },
+
+  getBalances: () => rpc('my_balances', {}, 'Dështoi ngarkimi i bilancit.'),
+  getLedger: () => rpc('household_ledger', {}, 'Dështoi ngarkimi i raportit.'),
+  getReport: ({ from, to, scope, category, member }) =>
+    rpc('financial_report', { p_from: from, p_to: to, p_scope: scope, p_category: category || null, p_member: member || null }, 'Dështoi ngarkimi i raportit.'),
+  getDebtHistory: (from, to) => rpc('debt_history', { p_from: from, p_to: to }, 'Dështoi ngarkimi i historikut të borxheve.'),
+  // Rezervë për planifikuesin e serverit: planet dhe buxhetet përditësohen edhe kur hapet aplikacioni
+  syncHousehold: () => rpc('sync_my_household', {}, 'Dështoi përditësimi i banesës.'),
+
+  // Fotoja e faturës hapet me URL të përkohshme, që krijohet vetëm kur kërkohet
+  getReceiptUrl: async (path) => {
+    const { data, error } = await supabase.storage.from(RECEIPTS_BUCKET).createSignedUrl(path, RECEIPT_URL_TTL_SECONDS);
+    if (error || !data?.signedUrl) throw toAppError(error || {}, 'Fatura nuk mund të hapet. Kontrolloni internetin.');
+    return data.signedUrl;
   },
 
   // 2. Shpenzim i ri (personal ose i përbashkët mes `member_ids`)
@@ -230,40 +232,62 @@ export const expenseApi = {
     if (error) throw toAppError(error, 'Dështoi anulimi i pagesës.');
   },
 
-  // 6. Raporti i barazimit për PDF (VETËM shpenzimet e përbashkëta)
-  getGroupReport: async (household) => {
-    const { members, expenses, settlements } = await fetchHouseholdData(household.id);
+  // 6. Raporti i barazimit (VETËM shpenzimet e përbashkëta). Totalet mbulojnë gjithë historikun; lista vetëm muajin aktual
+  getGroupReport: async (household, { v2 = false } = {}) => {
+    const month = new Date();
+    const first = todayISO(startOfMonth(month));
+    const [members, ledger, expenses, settlements] = await Promise.all([
+      householdApi.getMembers(household.id),
+      v2 ? expenseApi.getLedger() : null,
+      expenseApi.listExpenses(household.id, { v2, scopeUser: null, from: v2 ? first : undefined }),
+      v2 ? [] : expenseApi.listSettlements(household.id)
+    ]);
     const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Ish-anëtar';
-    const report = computeGroupReport(expenses, settlements, members);
-
+    const report = v2 ? groupReportFromLedger(ledger, members, expenses) : computeGroupReport(expenses, settlements, members);
     return {
       group: { id: household.id, name: household.name, code: household.code },
       report: {
         ...report,
-        month: monthLabel(new Date()),
-        expenses: report.expenses.map((e) => ({ ...e, paid_by_name: nameOf(e.paid_by) }))
+        month: monthLabel(month),
+        expenses: report.expenses.filter((e) => isInMonth(e, month)).map((e) => ({ ...e, paid_by_name: nameOf(e.paid_by) }))
       }
     };
   },
 
   // 7. Realtime: thërret `onChange` sa herë që një shok shton/ndryshon/fshin diçka
-  subscribeToHousehold: (householdId, onChange) => {
+  // Me migrimet dëgjohet vetëm `sync_state` (një sinjal pa të dhëna financiare); pa to, tabelat si më parë.
+  subscribeToHousehold: (householdId, onChange, { v2 = false, userId, onProblem } = {}) => {
     let timer = null;
+    let wasDown = false;
     const trigger = () => {
       clearTimeout(timer);
       timer = setTimeout(onChange, 250); // bashkon ngjarjet e njëpasnjëshme (shpenzim + ndarjet)
     };
     const filter = `household_id=eq.${householdId}`;
+    const listen = (event, table, extra) => channel.on('postgres_changes', { event, schema: 'public', table, ...extra }, trigger);
 
-    const channel = supabase
-      .channel(`household-${householdId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'settlements', filter }, trigger)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter }, trigger)
+    const channel = supabase.channel(`household-${householdId}`);
+    if (v2) {
+      listen('*', 'sync_state', { filter: `scope_id=eq.${householdId}` });
+      listen('*', 'sync_state', { filter: `scope_id=eq.${userId}` });
+    } else {
+      listen('*', 'expenses', { filter });
+      listen('*', 'settlements', { filter });
+      listen('*', 'profiles', { filter });
       // Ngjarjet DELETE nuk mund të filtrohen në Supabase Realtime
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'expenses' }, trigger)
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'settlements' }, trigger)
-      .subscribe();
+      listen('DELETE', 'expenses');
+      listen('DELETE', 'settlements');
+    }
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        // Ndryshimet gjatë shkëputjes nuk ridërgohen: pas rilidhjes lexojmë gjendjen e plotë
+        if (wasDown) trigger();
+        wasDown = false;
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        if (!wasDown) onProblem?.(status);
+        wasDown = true;
+      }
+    });
 
     return () => {
       clearTimeout(timer);
