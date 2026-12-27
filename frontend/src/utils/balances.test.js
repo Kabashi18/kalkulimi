@@ -230,6 +230,8 @@ describe('formatEuro, dayLabel, expenseEffectFor', () => {
     expect(expenseEffectFor('A', e)).toEqual({ type: 'lent', amount: 60 });
     expect(expenseEffectFor('B', e)).toEqual({ type: 'borrowed', amount: 30 });
     expect(expenseEffectFor('X', e)).toEqual({ type: 'none' });
+    // I vetëm në banesë: shpenzimi është i yti, jo "nuk të përfshin"
+    expect(expenseEffectFor('A', { ...e, splits: [{ user_id: 'A', amount_owed: 90 }] })).toEqual({ type: 'own' });
     expect(expenseEffectFor('A', { total_amount: 5, is_personal: true })).toEqual({ type: 'personal', amount: 5 });
   });
 });

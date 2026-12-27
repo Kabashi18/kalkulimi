@@ -345,6 +345,7 @@ export const dayLabel = (date, now = new Date()) => {
  *   { type: 'lent', amount }      -> pagova unë; të tjerët më kanë borxh `amount`
  *   { type: 'borrowed', amount }  -> pagoi dikush tjetër; unë i kam borxh `amount`
  *   { type: 'personal', amount }  -> shpenzim individual
+ *   { type: 'own' }               -> i përbashkët, por pagova unë dhe pjesa është vetëm e imja
  *   { type: 'none' }              -> nuk më përfshin
  */
 export const expenseEffectFor = (userId, expense) => {
@@ -353,7 +354,8 @@ export const expenseEffectFor = (userId, expense) => {
   const mine = splits.find((s) => s.user_id === userId);
   if (expense.paid_by === userId) {
     const othersCents = splits.filter((s) => s.user_id !== userId).reduce((a, s) => a + toCents(s.amount_owed), 0);
-    return othersCents > 0 ? { type: 'lent', amount: toEuro(othersCents) } : { type: 'none' };
+    if (othersCents > 0) return { type: 'lent', amount: toEuro(othersCents) };
+    return { type: mine && toCents(mine.amount_owed) > 0 ? 'own' : 'none' };
   }
   return mine && toCents(mine.amount_owed) > 0 ? { type: 'borrowed', amount: Number(mine.amount_owed) } : { type: 'none' };
 };

@@ -20,6 +20,7 @@ const EFFECT_STYLES = {
   lent: { label: 'ti dhe hua', color: 'text-emerald-600' },
   borrowed: { label: 'ti more hua', color: 'text-rose-600' },
   personal: { label: 'personale', color: 'text-slate-500' },
+  own: { label: 'vetëm për ty', color: 'text-slate-500' },
   none: { label: 'nuk të përfshin', color: 'text-slate-500' }
 };
 
@@ -91,7 +92,7 @@ function ExpenseItem({ expense, currentUserId, payerAvatarUrl, onEdit, onDelete,
 
       <div className="text-right shrink-0">
         <p className={`text-xs ${effectStyle.color}`}>{effectStyle.label}</p>
-        {effect.type !== 'none' && (
+        {effect.amount !== undefined && (
           <p className={`text-base font-extrabold ${effectStyle.color === 'text-slate-500' ? 'text-slate-700' : effectStyle.color}`}>
             {formatEuro(effect.amount)}
           </p>
