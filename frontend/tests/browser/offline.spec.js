@@ -118,6 +118,38 @@ test('dhjetë kalime offline/online: çdo ndryshim mbërrin saktësisht një her
   await expect(page.getByText(/Ruajtur në pajisje/)).toHaveCount(0);
 });
 
+// U pa në iPhone (dhjetor 2026): interneti ishte kthyer, por shpenzimi mbeti në pritje. Këtu telefoni nuk e lajmëron faqen.
+const missedSignal = async ({ context, page, db }, title) => {
+  await page.addInitScript(() => {
+    window.addEventListener('online', (e) => window.__stuck && e.stopImmediatePropagation());
+    const real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine').get;
+    Object.defineProperty(Navigator.prototype, 'onLine', { get() { return window.__stuck ? false : real.call(this); } });
+  });
+  const h = await db.household('Arta', 'Beni');
+  await login(page, db, h.users[0]);
+  await context.setOffline(true);
+  await addExpense(page, title, '1,00');
+  await expect(row(page, title)).toContainText('Në pritje');
+  await page.evaluate(() => (window.__stuck = true));
+  await context.setOffline(false);
+  return h;
+};
+
+test('sinjali i lidhjes humbet: aplikacioni e provon vetë dhe e dërgon një herë', async ({ context, page, db }) => {
+  const h = await missedSignal({ context, page, db }, 'Vetë');
+  await expect.poll(() => titles(db, h), { timeout: 20000 }).toEqual(['Vetë']);
+  await expect(row(page, 'Vetë')).not.toContainText('Në pritje');
+  await expect(page.getByText(/Pa internet/)).toHaveCount(0);
+});
+
+test('sinjali i lidhjes humbet: butoni Sinkronizo e dërgon menjëherë', async ({ context, page, db }) => {
+  const h = await missedSignal({ context, page, db }, 'Me buton');
+  await nav(page, 'Cilësimet').click();
+  await page.getByRole('button', { name: /^Sinkronizimi/ }).click();
+  await page.getByRole('button', { name: 'Sinkronizo', exact: true }).click({ timeout: 5000 });
+  await expect.poll(() => titles(db, h), { timeout: 5000 }).toEqual(['Me buton']);
+});
+
 test('konflikt: përdoruesi zgjedh versionin e vet ose të serverit', async ({ context, page, db }) => {
   const h = await db.household('Arta', 'Beni');
   const mine = await seed(db, h, 'Drita', '20.00');

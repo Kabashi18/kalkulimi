@@ -112,7 +112,7 @@ export default function App() {
     loggingOut.current = true;
     setLogout((l) => ({ ...l, busy: true }));
     // Pajisja nuk merr më njoftime për llogarinë që del (duhet sesioni, ndaj para daljes); nuk e vonon daljen pa internet
-    if (navigator.onLine) await Promise.race([pushApi.detachDevice().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+    if (getWorkspace().online) await Promise.race([pushApi.detachDevice().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
     await clearWorkspace({ keepPending });
     await authApi.logout();
     resetHouseholdData();
@@ -223,7 +223,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 sm:bg-slate-100/80 flex flex-col justify-center items-center p-4 sm:p-6 text-slate-900 antialiased selection:bg-indigo-500 selection:text-white">
       {renderContent()}
       {logout && (
-        <LogoutDialog {...logout} online={navigator.onLine} onSync={syncThenLogout} onKeep={() => finishLogout(true)} onDiscard={() => finishLogout(false)} onClose={() => setLogout(null)} />
+        <LogoutDialog {...logout} online={getWorkspace().online} onSync={syncThenLogout} onKeep={() => finishLogout(true)} onDiscard={() => finishLogout(false)} onClose={() => setLogout(null)} />
       )}
       <UpdateBanner />
     </div>

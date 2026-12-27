@@ -31,7 +31,7 @@ export default function SyncTab({ onBack }) {
   return (
     <>
       <ScreenHeader title="Sinkronizimi" onBack={onBack}>
-        <button onClick={() => syncNow({ force: true })} disabled={!online || syncing} className={`${PRIMARY} !py-2.5 px-4`}>
+        <button onClick={() => syncNow({ force: true })} disabled={syncing} className={`${PRIMARY} !py-2.5 px-4`}>
           {syncing ? <Spinner className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />} {syncing ? 'Duke sinkronizuar...' : 'Sinkronizo'}
         </button>
       </ScreenHeader>
@@ -64,7 +64,7 @@ export default function SyncTab({ onBack }) {
               <div className="flex gap-2 mt-3">
                 {o.status === 'conflict' && <button onClick={() => keepMyVersion(o.id)} disabled={!online} className={`flex-1 ${PRIMARY} !py-2.5`}>Mbaj timen</button>}
                 {o.status === 'confirm' && o.server?.debt > 0 && <button onClick={() => confirmOperationAmount(o.id, Number(o.server.debt).toFixed(2))} disabled={!online} className={`flex-1 ${PRIMARY} !py-2.5`}>Paguaj {formatEuro(o.server.debt)}</button>}
-                {['failed', 'pending'].includes(o.status) && <button onClick={() => retryOperation(o.id)} disabled={!online || syncing} className={`flex-1 ${SECONDARY} !py-2.5`}>Provo përsëri</button>}
+                {['failed', 'pending'].includes(o.status) && <button onClick={() => retryOperation(o.id)} disabled={syncing} className={`flex-1 ${SECONDARY} !py-2.5`}>Provo përsëri</button>}
                 {o.status !== 'syncing' && (
                   <button onClick={() => setToDiscard(o)} className="px-3 py-2.5 rounded-2xl text-sm font-bold text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1.5 cursor-pointer">
                     <Trash2 className="w-4 h-4" /> {o.status === 'conflict' ? 'Mbaj të serverit' : 'Hiqe'}

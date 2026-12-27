@@ -9,6 +9,7 @@ import { sendOperation, fetchFinanceMode } from '../api/operationsApi';
 import { createOperationQueue, STATUS } from './operationQueue';
 
 export const FINANCE_V2 = import.meta.env.VITE_FINANCE_V2 === 'true';
+const PROBE_EVERY_MS = 10000;
 const MODE_KEY = 'kalkulimi-finance-mode';
 export const MISSING_MESSAGE = 'Databaza ende nuk është përditësuar. Ky veprim është ndalur që të mos humbasë asgjë; njoftoni administratorin e aplikacionit.';
 
@@ -18,6 +19,8 @@ let store = null;
 let queue = null;
 let channel = null;
 let timer = null;
+let connectionTimer = null;
+let probing = null;
 let opening = null;
 let generation = 0; // një hapje e vjetër që mbaron vonë nuk guxon të prekë seancën e re
 const subscribers = new Set();
@@ -60,7 +63,12 @@ const schedule = async () => {
 };
 
 export const syncNow = async ({ force = false } = {}) => {
-  if (!queue || state.mode !== 'v2' || !state.online) return null;
+  if (!state.online) {
+    // "Pa internet" mund të jetë i vjetruar: kur e kërkon përdoruesi, lidhja provohet vërtet
+    if (force) await recheckConnection();
+    if (!state.online) return null;
+  }
+  if (!queue || state.mode !== 'v2') return null;
   const mine = queue;
   set({ syncing: true });
   try {
@@ -117,7 +125,28 @@ const onOnline = () => {
   emitDataChanged();
 };
 const onOffline = () => set({ online: false });
-const onVisible = () => document.visibilityState === 'visible' && syncNow();
+
+/**
+ * Telefonat (sidomos iPhone) mund të mos e lajmërojnë faqen kur kthehet interneti, dhe `navigator.onLine` mund të mbetet
+ * i gabuar. Prandaj vendos një kërkesë e vërtetë: nëse serveri përgjigjet, ka internet dhe radha dërgohet.
+ */
+const recheckConnection = () => {
+  if (state.online || !state.userId) return null;
+  if (probing) return probing;
+  const mine = generation;
+  probing = fetchFinanceMode()
+    .then(() => true, (err) => err?.status === 401)
+    .then((reached) => {
+      probing = null;
+      if (reached && mine === generation && !state.online) onOnline();
+    });
+  return probing;
+};
+const onVisible = () => {
+  if (document.visibilityState !== 'visible') return;
+  if (state.online) syncNow();
+  else recheckConnection();
+};
 const onWorker = (e) => e.data?.type === 'SYNC' && syncNow({ force: true });
 
 /** Hapet pas kyçjes. Thirrjet e përsëritura për të njëjtin përdorues përditësojnë vetëm banesën. */
@@ -145,6 +174,9 @@ export const openWorkspace = (userId, householdId = null) => {
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    clearInterval(connectionTimer);
+    connectionTimer = setInterval(() => !state.online && onVisible(), PROBE_EVERY_MS);
     navigator.serviceWorker?.addEventListener?.('message', onWorker);
     const mode = await checkMode(userId);
     if (mine !== generation) return;
@@ -157,6 +189,9 @@ export const openWorkspace = (userId, householdId = null) => {
 export const closeWorkspace = () => {
   generation += 1;
   clearTimeout(timer);
+  clearInterval(connectionTimer);
+  probing = null;
+  window.removeEventListener('pageshow', onVisible);
   window.removeEventListener('online', onOnline);
   window.removeEventListener('offline', onOffline);
   document.removeEventListener('visibilitychange', onVisible);
@@ -276,7 +311,7 @@ export const readSnapshot = async (key) => {
 export const loadWithSnapshot = async (key, load) => {
   await opening;
   // Pa internet pamja e ruajtur shfaqet menjëherë, pa pritur që kërkesat të dështojnë
-  if (globalThis.navigator?.onLine === false) {
+  if (!state.online) {
     const snapshot = await readSnapshot(key);
     if (snapshot) return snapshot;
   }
