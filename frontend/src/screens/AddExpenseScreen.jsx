@@ -257,7 +257,7 @@ export default function AddExpenseScreen({ onBack, onSaved, currentUserId, house
         <h1 className="text-base font-bold text-slate-900">{isEditing ? 'Ndrysho shpenzimin' : 'Shpenzim i ri'}</h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-5 pb-6">
+      <div className="relative flex-1 overflow-y-auto px-5 pb-6">
         {errorMsg && (
           <div role="alert" className="mt-4 p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl text-sm flex items-start space-x-2">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />

@@ -62,3 +62,19 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
     });
   }
 }
+
+// Fusha e fshehur e fotos nuk guxon ta zgjasë ekranin: fokusi mbi të e shtynte lart gjithë formularin
+test('fotoja e faturës nuk e zhvendos formularin', async ({ page, db }) => {
+  const h = await db.household('Arta', 'Beni');
+  await page.setViewportSize({ width: 390, height: 664 });
+  await login(page, db, h.users[0]);
+  await nav(page, 'Shto shpenzim').click();
+  const save = page.getByRole('button', { name: /^Ruaj shpenzimin/ });
+  const before = (await save.boundingBox()).y;
+  const file = page.locator('input[type=file]').last();
+  await file.focus();
+  await file.setInputFiles('public/icon-512.png');
+  await expect(page.getByLabel('Hiq faturën')).toBeVisible();
+  await page.locator('input[type=file]').last().focus();
+  expect((await save.boundingBox()).y).toBeCloseTo(before, 0);
+});
