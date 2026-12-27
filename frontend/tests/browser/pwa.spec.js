@@ -11,6 +11,9 @@ test('i instalueshëm, me kokat e sigurisë dhe pa HTML në vend të skedarëve 
   expect(installabilityErrors.filter((e) => e.errorId !== 'in-incognito')).toEqual([]);
   const { errors } = await cdp.send('Page.getAppManifest');
   expect(errors).toEqual([]);
+  // iPhone: pa këto, ikona në ekranin kryesor hapet si skedë e zakonshme dhe push-i nuk lejohet
+  await expect(page.locator('link[rel=manifest]')).toHaveAttribute('crossorigin', 'use-credentials');
+  await expect(page.locator('meta[name=apple-mobile-web-app-capable]')).toHaveAttribute('content', 'yes');
   const home = await request.get(url('app'));
   expect(home.headers()).toMatchObject({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY' });
   // Një "nuk u gjet" i përkohshëm (përditësim, kthim mbrapsht) nuk guxon të mbahet mend nga shfletuesi
