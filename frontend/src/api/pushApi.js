@@ -6,10 +6,8 @@
 
 import { supabase, toAppError } from '../lib/supabaseClient';
 
-const VAPID_PUBLIC_KEY = (
-  import.meta.env.VITE_VAPID_PUBLIC_KEY ||
-  'BFvw3XVCIUu3iG6U3LqpsmthoCRPQ2R3U1S1I79h6zpo_yYr4tJ5XcQNokIPGX7sy0W_2f7Ysts1I9YBf_Kp0p0'
-).trim();
+// Pa vlerë rezervë: një çelës i ngurtësuar këtu do të mos përputhej me atë privat te Supabase
+const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
 // Përdoruesi që e aktivizoi njoftimet në këtë shfletues (që pas kyçjes të rilidhet vetëm ai)
 const OWNER_KEY = 'kalkulimi-push-owner';
 
@@ -116,7 +114,8 @@ export const pushApi = {
 
   // Pas kyçjes: rifreskon subskriptimin në databazë (p.sh. nëse shfletuesi e ka ndryshuar)
   sync: async (userId) => {
-    if (!isSupported() || Notification.permission !== 'granted' || readOwner() !== userId) return;
+    // Pa çelës (konfigurim i harruar) subskriptimi i vlefshëm nuk guxon të fshihet
+    if (!VAPID_PUBLIC_KEY || !isSupported() || Notification.permission !== 'granted' || readOwner() !== userId) return;
     const subscription = await getSubscription();
     if (!subscription) return;
     if (matchesCurrentKey(subscription)) {

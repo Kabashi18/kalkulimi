@@ -7,7 +7,9 @@
 - [ ] Kopje rezervë e databazës, e ruajtur jashtë Supabase
 - [ ] `preflight.sql` pa probleme; rezultati i `balances.sql` i ruajtur
 - [ ] Sekretet që kanë qenë në git janë ndërruar
-- [ ] `send-push` i publikuar para 006
+- [ ] `send-push` i publikuar para 006, me "Verify JWT" të fikur
+- [ ] Çelësa VAPID dhe `PUSH_WEBHOOK_SECRET` **krejt të rinj** (të vjetrit janë publikuar); `VITE_VAPID_PUBLIC_KEY` te Vercel **para** publikimit, përndryshe butoni i push-it nuk shfaqet
+- [ ] Pas ndërrimit të çelësave, secili i riaktivizon njoftimet te Cilësimet
 
 **Menjëherë pas**
 - [ ] `balances.sql` identik

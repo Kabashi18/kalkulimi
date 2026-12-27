@@ -17,8 +17,8 @@ Shpenzimet personale nuk u njoftohen kurrë të tjerëve. I njëjti njoftim nuk 
 3. `VITE_VAPID_PUBLIC_KEY` te Vercel duhet të jetë çifti i çelësit privat te Supabase. Çelësi privat dhe `PUSH_WEBHOOK_SECRET` **kurrë** në kod ose Vercel.
 
 ## Nëse push nuk vjen
-- iPhone: vetëm nga faqja e shtuar te Home Screen (iOS 16.4+).
+- iPhone: vetëm nga faqja e shtuar te Home Screen (iOS 16.4+), jo nga skeda e Safarit ose Chrome. Ikona kërkon kyçje të veten.
 - `select push_state, count(*) from notifications group by 1;`
 - Edge Functions → send-push → Logs. `401` = `PUSH_WEBHOOK_SECRET` ndryshon nga ai te Vault.
 
-> Dërgimi i vërtetë te një telefon **nuk është provuar**: kërkon çelësat dhe projektin tuaj. Radha, orët e qeta dhe dublikatat janë testuar.
+> Provuar më 2026-12-27 në staging: një shpenzim i ri arriti si push në një iPhone (nga ikona e ekranit kryesor), një herë. Android dhe hapja e ekranit nga njoftimi **nuk janë provuar** në pajisje. Radha, orët e qeta dhe dublikatat janë testuar automatikisht.
